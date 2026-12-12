@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: potato-launcher-preview-\${{ github.ref }}
+  group: potato-launcher-preview-v2
   cancel-in-progress: false
 
 jobs:
@@ -100,7 +100,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v2.0.0-preview.1
-          target_commitish: \${{ github.sha }}
+          target_commitish: release/v2.0.0-preview.1
           name: Potato Launcher 2.0 Preview 1
           prerelease: true
           make_latest: false
