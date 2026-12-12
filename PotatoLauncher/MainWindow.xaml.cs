@@ -33,7 +33,8 @@ namespace PotatoLauncher
             foreach (ComboBoxItem item in MemoryBox.Items)
                 if (Convert.ToInt32(item.Tag) == _settings.MemoryMb) MemoryBox.SelectedItem = item;
             if (MemoryBox.SelectedItem == null) SelectComboByTag(MemoryBox, "768");
-            HardwareStatus.Text = HardwareDiagnosticsService.GetSummary();
+            HardwareStatus.Text = "Определение оборудования…";
+            LoadHardwareSummary();
             StatusText.Text = AppPaths.IsPortable ? "Портативный режим: данные хранятся рядом с лаунчером." : "Обычный режим: данные хранятся в профиле Windows (портативная папка недоступна).";
             JavaHint.Text = JavaService.GetArchitectureHint() + " Для Beta 1.7.3 начни с Java 8.";
 
@@ -41,6 +42,18 @@ namespace PotatoLauncher
                 OfflineUuidText.Text = "UUID: " + _settings.OfflineUuid;
             RefreshInstances();
             UpdateJavaStatus();
+        }
+
+        private async void LoadHardwareSummary()
+        {
+            try
+            {
+                HardwareStatus.Text = await Task.Run(() => HardwareDiagnosticsService.GetSummary());
+            }
+            catch
+            {
+                HardwareStatus.Text = "Характеристики оборудования недоступны";
+            }
         }
 
         private string GetSavedJavaPath(int major)
