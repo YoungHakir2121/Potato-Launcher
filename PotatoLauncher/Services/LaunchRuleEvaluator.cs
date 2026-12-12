@@ -37,11 +37,15 @@ namespace PotatoLauncher.Services
             bool evaluateFeatures)
         {
             object rawRules;
-            if (item == null || !item.TryGetValue("rules", out rawRules) || rawRules == null)
+            if (item == null || !item.TryGetValue("rules", out rawRules))
                 return true;
+            if (rawRules == null)
+                return false;
 
             IList rules = rawRules as IList;
-            if (rules == null || rules.Count == 0) return true;
+            if (rules == null)
+                return false;
+            if (rules.Count == 0) return true;
 
             bool allowed = false;
             foreach (object rawRule in rules)
