@@ -56,7 +56,7 @@ namespace PotatoLauncher.Services
                         .FirstOrDefault(p => p.IndexOf(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) >= 0);
                     if (string.IsNullOrEmpty(installedJava))
                         throw new InvalidDataException("После установки не найден bin\\java.exe.");
-                    if (Directory.Exists(backup)) Directory.Delete(backup, true);
+                    try { if (Directory.Exists(backup)) Directory.Delete(backup, true); } catch { /* Keep the backup if cleanup is temporarily blocked. */ }
                     report?.Invoke("Java " + major + " установлена локально.");
                     return installedJava;
                 }
