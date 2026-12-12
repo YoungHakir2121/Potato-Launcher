@@ -526,7 +526,7 @@ namespace PotatoLauncher.Services
             string message, Action<InstallProgress> progress)
         {
             var request = (HttpWebRequest)WebRequest.Create(uri);
-            request.UserAgent = "PotatoLauncher/0.60.0";
+            request.UserAgent = "PotatoLauncher/0.61.0";
             request.AllowAutoRedirect = true;
             request.MaximumAutomaticRedirections = 5;
             request.Timeout = 120000;
@@ -594,7 +594,7 @@ namespace PotatoLauncher.Services
         {
             using (var client = new WebClient())
             {
-                client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.60.0";
+                client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.61.0";
                 return Json.Deserialize<Dictionary<string, object>>(client.DownloadString(url));
             }
         }
