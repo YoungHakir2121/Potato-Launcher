@@ -89,8 +89,11 @@ namespace PotatoLauncher.Services
             if (loggingFile != null)
             {
                 string logId = Get(loggingFile, "id");
-                loggingPath = Path.Combine(gameRoot, "assets", "log_configs", logId);
-                EnsureFile(Get(loggingFile, "url"), loggingPath, Get(loggingFile, "sha1"), report);
+                if (!string.IsNullOrWhiteSpace(logId))
+                {
+                    loggingPath = SafeCombine(Path.Combine(gameRoot, "assets", "log_configs"), logId);
+                    EnsureFile(Get(loggingFile, "url"), loggingPath, Get(loggingFile, "sha1"), report);
+                }
             }
             string clientJar = Path.Combine(versionsRoot, Get(baseMeta, "id"), Get(baseMeta, "id") + ".jar");
             if (!File.Exists(clientJar)) throw new FileNotFoundException("Не найден клиентский JAR базовой версии. Сначала установи Minecraft.", clientJar);
