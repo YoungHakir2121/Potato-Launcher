@@ -6,6 +6,39 @@ namespace PotatoLauncher.Services
 {
     public static class HardwareDiagnosticsService
     {
+        public static string GetSummary()
+        {
+            string cpu = "CPU: не определён";
+            string gpu = "GPU: не определён";
+            string ram = "ОЗУ: не определено";
+            try
+            {
+                using (var searcher = new ManagementObjectSearcher("SELECT Name FROM Win32_Processor"))
+                    foreach (ManagementObject item in searcher.Get())
+                    { cpu = Convert.ToString(item["Name"]); break; }
+            }
+            catch { }
+            try
+            {
+                using (var searcher = new ManagementObjectSearcher("SELECT Name FROM Win32_VideoController"))
+                    foreach (ManagementObject item in searcher.Get())
+                    { gpu = Convert.ToString(item["Name"]); break; }
+            }
+            catch { }
+            try
+            {
+                using (var searcher = new ManagementObjectSearcher("SELECT TotalPhysicalMemory FROM Win32_ComputerSystem"))
+                    foreach (ManagementObject item in searcher.Get())
+                    {
+                        ulong bytes = Convert.ToUInt64(item["TotalPhysicalMemory"]);
+                        ram = (bytes / 1024 / 1024 / 1024.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ГБ RAM";
+                        break;
+                    }
+            }
+            catch { }
+            return cpu + " • " + gpu + " • " + ram + " • " + Environment.OSVersion.Platform;
+        }
+
         public static string GetReport()
         {
             var report = new StringBuilder();
