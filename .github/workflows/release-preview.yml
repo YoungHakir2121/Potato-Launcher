@@ -27,7 +27,7 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Restore Windows x64 dependencies
-        run: dotnet restore PotatoLauncher.sln --runtime win-x64
+        run: dotnet restore PotatoLauncher.sln
 
       - name: Build Release
         run: dotnet build PotatoLauncher.sln --configuration Release --no-restore
@@ -36,7 +36,7 @@ jobs:
         run: dotnet test tests/PotatoLauncher.Tests/PotatoLauncher.Tests.csproj --configuration Release --no-build --logger "trx;LogFileName=potato-tests.trx"
 
       - name: Publish self-contained Windows application
-        run: dotnet publish src/PotatoLauncher.App/PotatoLauncher.App.csproj --configuration Release --runtime win-x64 --self-contained true --no-restore -p:PublishSingleFile=false -o publish/win-x64
+        run: dotnet publish src/PotatoLauncher.App/PotatoLauncher.App.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=false -o publish/win-x64
 
       - name: Prepare portable ZIP and checksums
         shell: pwsh
