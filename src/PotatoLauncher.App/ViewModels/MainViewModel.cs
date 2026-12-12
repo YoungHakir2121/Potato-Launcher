@@ -189,11 +189,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
             process.EnableRaisingEvents = true;
             process.Exited += (_, _) =>
             {
-                Application.Current.Dispatcher.BeginInvoke(() =>
+                Application.Current.Dispatcher.BeginInvoke(new Action(() =>
                 {
                     Status = $"Minecraft {SelectedVersion?.Id ?? ""} завершился (код {SafeExitCode(process)}).";
                     _gameProcess = null;
-                });
+                }));
             };
 
             Status = $"Minecraft {SelectedVersion.Id} запущен от имени {SelectedAccount.Name}.";
