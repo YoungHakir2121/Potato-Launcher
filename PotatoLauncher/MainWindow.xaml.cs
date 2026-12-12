@@ -416,6 +416,18 @@ namespace PotatoLauncher
             if (LaunchButton != null) LaunchButton.IsEnabled = enabled;
             if (ImportModpackButton != null) ImportModpackButton.IsEnabled = enabled;
             if (InstallLoaderButton != null) InstallLoaderButton.IsEnabled = enabled;
+            if (InstanceBox != null) InstanceBox.IsEnabled = enabled;
+            if (MemoryBox != null) MemoryBox.IsEnabled = enabled;
+            if (GameDirectoryBox != null) GameDirectoryBox.IsEnabled = enabled;
+            if (GraphicsProfileBox != null) GraphicsProfileBox.IsEnabled = enabled;
+            if (OpenInstanceFolderButton != null) OpenInstanceFolderButton.IsEnabled = enabled && HasSelectedInstance();
+            if (DeleteInstanceButton != null) DeleteInstanceButton.IsEnabled = enabled && HasSelectedInstance();
+        }
+
+        private bool HasSelectedInstance()
+        {
+            var item = InstanceBox == null ? null : InstanceBox.SelectedItem as ComboBoxItem;
+            return item != null && !string.IsNullOrWhiteSpace(Convert.ToString(item.Tag));
         }
 
         private void ImportModpackButtonBusy(bool busy)
