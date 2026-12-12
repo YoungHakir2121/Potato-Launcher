@@ -98,7 +98,11 @@ namespace PotatoLauncher.Services
                 {
                     // Asset objects are independent; a small concurrency cap improves network-bound installs
                     // without creating excessive CPU, memory, or socket pressure on low-end PCs.
-                    Parallel.ForEach(objects, new ParallelOptions { MaxDegreeOfParallelism = 3 }, pair =>
+                    var uniqueAssets = objects.Cast<KeyValuePair<string, object>>()
+                        .GroupBy(pair => GetString(pair.Value as Dictionary<string, object>, "hash"))
+                        .Where(group => !string.IsNullOrEmpty(group.Key))
+                        .Select(group => group.First());
+                    Parallel.ForEach(uniqueAssets, new ParallelOptions { MaxDegreeOfParallelism = 3 }, pair =>
                     {
                         var item = pair.Value as Dictionary<string, object>;
                         if (item == null) return;
