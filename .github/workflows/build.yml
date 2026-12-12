@@ -60,8 +60,9 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $programFilesX86 = ${env:ProgramFiles(x86)}
           $iscc = @(
-            "$env:ProgramFiles(x86)/Inno Setup 6/ISCC.exe",
+            "$programFilesX86/Inno Setup 6/ISCC.exe",
             "$env:ProgramFiles/Inno Setup 6/ISCC.exe"
           ) | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (!$iscc) { throw 'Inno Setup compiler (ISCC.exe) was not found.' }
