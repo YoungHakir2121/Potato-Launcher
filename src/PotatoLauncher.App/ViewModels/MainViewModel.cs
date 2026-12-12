@@ -136,7 +136,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _instancesRoot = Path.GetFullPath(instancesRoot);
         _loaderService = loaderService;
 
-        RefreshCommand = new AsyncCommand(RefreshCatalogAsync, () => !IsRefreshing && !IsLaunching);
+        RefreshCommand = new AsyncCommand(() => RefreshCatalogAsync(), () => !IsRefreshing && !IsLaunching);
         CreateAccountCommand = new RelayCommand(CreateAccount);
         CreateInstanceCommand = new AsyncCommand(CreateInstanceAsync, () => !IsLaunching && !IsRefreshing);
         LaunchCommand = new AsyncCommand(LaunchSelectedAsync, () => !IsLaunching && !IsRefreshing);
