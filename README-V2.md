@@ -35,7 +35,6 @@ This is an early development build, not a feature-complete launcher release.
 - Modrinth/CurseForge browsing, mod management and modpack import/export in the new UI.
 - Instance cloning, moving, deleting and per-instance Java/RAM/account settings.
 - Shared content-addressed cache and hardlink reuse between otherwise isolated instances.
-- Launching already-installed custom/local profiles through the local-profile provider.
 - Migration of all 0.61.x settings/instances.
 
 Historical IDs are intentionally visible but non-installable until their metadata and installation strategy are independently verified. A version appearing in the list does not imply it can be installed.
@@ -50,9 +49,9 @@ dotnet build PotatoLauncher.sln --configuration Release
 dotnet test tests/PotatoLauncher.Tests/PotatoLauncher.Tests.csproj --configuration Release
 ~~~
 
-Latest verified Windows CI: **build succeeded, 19 tests passed, 0 failed**.
+Latest verified Windows source-code CI: **build succeeded, 25 tests passed, 0 failed** (commit `0930eaa`, with no C# changes in the following CI-only commit).
 
-[Open GitHub Actions run](https://github.com/YoungHakir2121/Potato-Launcher/actions/runs/48968163395)
+[Open GitHub Actions run](https://github.com/YoungHakir2121/Potato-Launcher/actions/runs/48971068423)
 
 ## Mojang catalog behavior
 
