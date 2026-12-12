@@ -66,12 +66,28 @@ namespace PotatoLauncher.Services
                 RedirectStandardOutput = true,
                 CreateNoWindow = true
             };
-            using (var process = Process.Start(start))
+            var output = new System.Text.StringBuilder();
+            using (var process = new Process { StartInfo = start })
             {
-                string stderr = process.StandardError.ReadToEnd();
-                string stdout = process.StandardOutput.ReadToEnd();
-                process.WaitForExit(5000);
-                return (stderr + Environment.NewLine + stdout).Trim();
+                process.OutputDataReceived += (sender, args) =>
+                {
+                    if (args.Data != null) lock (output) output.AppendLine(args.Data);
+                };
+                process.ErrorDataReceived += (sender, args) =>
+                {
+                    if (args.Data != null) lock (output) output.AppendLine(args.Data);
+                };
+                process.Start();
+                process.BeginOutputReadLine();
+                process.BeginErrorReadLine();
+                if (!process.WaitForExit(5000))
+                {
+                    try { process.Kill(); } catch { }
+                    process.WaitForExit();
+                    return "Проверка Java превысила лимит 5 секунд.";
+                }
+                process.WaitForExit();
+                lock (output) return output.ToString().Trim();
             }
         }
 
