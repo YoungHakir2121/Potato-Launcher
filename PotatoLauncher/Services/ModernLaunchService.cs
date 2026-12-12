@@ -216,7 +216,7 @@ namespace PotatoLauncher.Services
             try
             {
                 if (File.Exists(temporary)) File.Delete(temporary);
-                using (var wc = new WebClient()) { wc.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.10.1"; wc.DownloadFile(downloadUri, temporary); }
+                using (var wc = new WebClient()) { wc.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.30.0"; wc.DownloadFile(downloadUri, temporary); }
                 if (!string.IsNullOrEmpty(sha1) && !Hash(temporary).Equals(sha1, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("SHA-1 библиотеки не совпал: " + path);
                 if (File.Exists(path)) File.Replace(temporary, path, null);
