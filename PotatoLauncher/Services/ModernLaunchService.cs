@@ -17,6 +17,11 @@ namespace PotatoLauncher.Services
     {
         private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
 
+        static ModernLaunchService()
+        {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+        }
+
         public static Process Launch(string gameRoot, string versionId, string javaPath, string username, string uuid, int memoryMb, Action<string> report)
         {
             if (string.IsNullOrWhiteSpace(javaPath) || !File.Exists(javaPath)) throw new FileNotFoundException("Java не найдена.", javaPath);
@@ -239,8 +244,8 @@ namespace PotatoLauncher.Services
                 request.UserAgent = "PotatoLauncher/0.60.0";
                 request.AllowAutoRedirect = true;
                 request.MaximumAutomaticRedirections = 5;
-                request.Timeout = 30000;
-                request.ReadWriteTimeout = 30000;
+                request.Timeout = 120000;
+                request.ReadWriteTimeout = 120000;
                 using (var response = (HttpWebResponse)request.GetResponse())
                 {
                     if (response.ResponseUri == null || response.ResponseUri.Scheme != Uri.UriSchemeHttps)
