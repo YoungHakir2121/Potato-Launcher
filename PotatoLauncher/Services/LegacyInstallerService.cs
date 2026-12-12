@@ -33,6 +33,11 @@ namespace PotatoLauncher.Services
         private const string ManifestUrl = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
         private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
 
+        static LegacyInstallerService()
+        {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+        }
+
         public static InstallResult Install(string gameRoot, string versionId, Action<string> report)
         {
             return Install(gameRoot, versionId, report, CancellationToken.None, null);
@@ -370,7 +375,7 @@ namespace PotatoLauncher.Services
             string temporary = cachePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                DownloadHttpsToFile(uri, temporary, cancellationToken, "Каталог версий Minecraft", null);
+                DownloadWithRetry(uri, temporary, cancellationToken, "Каталог версий Minecraft");
                 var parsed = ReadJson(temporary);
                 ValidateManifest(parsed);
                 if (File.Exists(cachePath)) File.Replace(temporary, cachePath, null);
@@ -378,6 +383,37 @@ namespace PotatoLauncher.Services
                 return parsed;
             }
             finally { if (File.Exists(temporary)) try { File.Delete(temporary); } catch { } }
+        }
+
+        private static void DownloadWithRetry(Uri uri, string destination, CancellationToken cancellationToken, string message)
+        {
+            Exception last = null;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    if (File.Exists(destination)) File.Delete(destination);
+                    DownloadHttpsToFile(uri, destination, cancellationToken, message, null);
+                    return;
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (WebException ex)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    last = ex;
+                    var response = ex.Response as HttpWebResponse;
+                    int status = response == null ? 0 : (int)response.StatusCode;
+                    if (status != 0 && status != 408 && status != 429 && status < 500) throw;
+                }
+                catch (IOException ex) { cancellationToken.ThrowIfCancellationRequested(); last = ex; }
+                if (attempt < 2)
+                {
+                    cancellationToken.WaitHandle.WaitOne(TimeSpan.FromSeconds(1 << attempt));
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+            }
+            throw new IOException("Не удалось загрузить каталог Mojang после трёх попыток.", last);
         }
 
         private static void ValidateManifest(Dictionary<string, object> manifest)
@@ -440,8 +476,8 @@ namespace PotatoLauncher.Services
             request.UserAgent = "PotatoLauncher/0.60.0";
             request.AllowAutoRedirect = true;
             request.MaximumAutomaticRedirections = 5;
-            request.Timeout = 30000;
-            request.ReadWriteTimeout = 30000;
+            request.Timeout = 120000;
+            request.ReadWriteTimeout = 120000;
             using (cancellationToken.Register(() => { try { request.Abort(); } catch { } }))
             using (var response = (HttpWebResponse)request.GetResponse())
             {
