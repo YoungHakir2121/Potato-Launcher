@@ -373,19 +373,27 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="10"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock x:Name="StatusText" Text="Готово. Сначала проверь Java."
                                FontSize="11" Foreground="#AAB3C0"/>
+                    <ProgressBar x:Name="InstallProgressBar" Height="5" Margin="0,7,0,0"
+                                 Width="220" Maximum="100" Value="0"
+                                 Background="#2B303B" Foreground="{StaticResource Green}"
+                                 BorderThickness="0" IsIndeterminate="False"/>
                     <TextBlock Text="Offline-режим · без авторизации Microsoft"
                                FontSize="10" Foreground="#6F7A89" Margin="0,4,0,0"/>
                 </StackPanel>
                 <Button x:Name="InstallButton" Grid.Column="1"
                         Content="Установить версию" Click="Install_Click"
                         MinWidth="142"/>
-                <Button x:Name="LaunchButton" Grid.Column="3"
+                <Button x:Name="CancelInstallButton" Grid.Column="2"
+                        Content="Отмена" Click="CancelInstall_Click"
+                        MinWidth="76" IsEnabled="False"/>
+                <Button x:Name="LaunchButton" Grid.Column="4"
                         Content="▶  Запустить" Click="LaunchGame_Click"
                         Style="{StaticResource PrimaryButton}" MinWidth="142"/>
             </Grid>
