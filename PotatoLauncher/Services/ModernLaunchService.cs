@@ -227,7 +227,7 @@ namespace PotatoLauncher.Services
             try
             {
                 var request = (HttpWebRequest)WebRequest.Create(downloadUri);
-                request.UserAgent = "PotatoLauncher/0.60.0";
+                request.UserAgent = "PotatoLauncher/0.61.0";
                 request.AllowAutoRedirect = true;
                 request.MaximumAutomaticRedirections = 5;
                 request.Timeout = 120000;
