@@ -57,7 +57,7 @@ namespace PotatoLauncher.Services
                         if (string.IsNullOrEmpty(url) && !string.IsNullOrEmpty(rel)) url = Get(library, "url").TrimEnd('/') + "/" + rel;
                         if (!string.IsNullOrEmpty(rel))
                         {
-                            string target = Path.Combine(gameRoot, "libraries", rel.Replace('/', Path.DirectorySeparatorChar));
+                            string target = SafeCombine(Path.Combine(gameRoot, "libraries"), rel);
                             EnsureFile(url, target, Get(artifact, "sha1"), report);
                             if (File.Exists(target) && !classpath.Contains(target, StringComparer.OrdinalIgnoreCase)) classpath.Add(target);
                         }
@@ -68,7 +68,7 @@ namespace PotatoLauncher.Services
                     if (nativeArtifact != null)
                     {
                         string rel = Get(nativeArtifact, "path");
-                        string target = Path.Combine(gameRoot, "libraries", rel.Replace('/', Path.DirectorySeparatorChar));
+                        string target = SafeCombine(Path.Combine(gameRoot, "libraries"), rel);
                         EnsureFile(Get(nativeArtifact, "url"), target, Get(nativeArtifact, "sha1"), report);
                         ExtractNativeJar(target, nativesRoot, List(Obj(library, "extract"), "exclude"));
                     }
@@ -147,7 +147,9 @@ namespace PotatoLauncher.Services
             while (!string.IsNullOrEmpty(id))
             {
                 if (!seen.Add(id)) throw new InvalidDataException("Обнаружен цикл наследования версий: " + id);
-                string path = Path.Combine(root, id, id + ".json");
+                if (id.Length > 64 || id.Any(ch => !(char.IsLetterOrDigit(ch) || ch == '.' || ch == '_' || ch == '-')))
+                    throw new InvalidDataException("Профиль содержит небезопасный ID версии.");
+                string path = SafeCombine(root, Path.Combine(id, id + ".json"));
                 if (!File.Exists(path)) throw new FileNotFoundException("Не найден JSON профиля версии: " + id, path);
                 var meta = Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(path));
                 result.Add(meta);
@@ -175,17 +177,33 @@ namespace PotatoLauncher.Services
         {
             var rules = List(item, "rules"); if (rules.Count == 0) return true;
             bool allowed = false;
+            string osArch = Environment.Is64BitOperatingSystem ? "x86_64" : "x86";
             foreach (var raw in rules)
             {
                 var rule = raw as Dictionary<string, object>; if (rule == null) continue;
                 var os = Obj(rule, "os"); string name = Get(os, "name");
-                bool match = string.IsNullOrEmpty(name) || name == "windows";
+                bool match = string.IsNullOrEmpty(name) || string.Equals(name, "windows", StringComparison.OrdinalIgnoreCase);
                 string arch = Get(os, "arch");
-                if (!string.IsNullOrEmpty(arch)) match &= (Environment.Is64BitOperatingSystem ? "64" : "32") == arch;
+                if (match && !string.IsNullOrEmpty(arch))
+                {
+                    try { match = System.Text.RegularExpressions.Regex.IsMatch(osArch, arch); }
+                    catch { match = false; }
+                }
                 string version = Get(os, "version");
-                if (!string.IsNullOrEmpty(version)) { try { match &= System.Text.RegularExpressions.Regex.IsMatch(Environment.OSVersion.Version.ToString(), version); } catch { match = false; } }
-                if (evaluateFeatures && Obj(rule, "features") != null) match = false; // No demo/quick-play feature flags are enabled.
-                if (match) allowed = Get(rule, "action") == "allow";
+                if (match && !string.IsNullOrEmpty(version))
+                {
+                    try { match = System.Text.RegularExpressions.Regex.IsMatch(Environment.OSVersion.Version.ToString(), version); }
+                    catch { match = false; }
+                }
+                var features = Obj(rule, "features");
+                if (match && evaluateFeatures && features != null)
+                {
+                    foreach (var feature in features)
+                    {
+                        if (!(feature.Value is bool) || (bool)feature.Value) { match = false; break; }
+                    }
+                }
+                if (match) allowed = string.Equals(Get(rule, "action"), "allow", StringComparison.OrdinalIgnoreCase);
             }
             return allowed;
         }
@@ -209,14 +227,32 @@ namespace PotatoLauncher.Services
             Uri downloadUri;
             if (!Uri.TryCreate(url, UriKind.Absolute, out downloadUri) || downloadUri.Scheme != Uri.UriSchemeHttps)
                 throw new InvalidDataException("Разрешены только HTTPS-ссылки библиотек Minecraft.");
-            if (File.Exists(path) && (string.IsNullOrEmpty(sha1) || Hash(path).Equals(sha1, StringComparison.OrdinalIgnoreCase))) return;
+            if (!string.IsNullOrEmpty(sha1) && !System.Text.RegularExpressions.Regex.IsMatch(sha1, "^[0-9a-fA-F]{40}$"))
+                throw new InvalidDataException("Некорректный SHA-1 библиотеки: " + Path.GetFileName(path));
+            if (File.Exists(path) && (!string.IsNullOrEmpty(sha1) && Hash(path).Equals(sha1, StringComparison.OrdinalIgnoreCase))) return;
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             report("Проверка библиотеки: " + Path.GetFileName(path));
-            string temporary = path + ".potato-download";
+            string temporary = path + "." + Guid.NewGuid().ToString("N") + ".potato-download";
             try
             {
-                if (File.Exists(temporary)) File.Delete(temporary);
-                using (var wc = new WebClient()) { wc.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.30.0"; wc.DownloadFile(downloadUri, temporary); }
+                var request = (HttpWebRequest)WebRequest.Create(downloadUri);
+                request.UserAgent = "PotatoLauncher/0.60.0";
+                request.AllowAutoRedirect = true;
+                request.MaximumAutomaticRedirections = 5;
+                request.Timeout = 30000;
+                request.ReadWriteTimeout = 30000;
+                using (var response = (HttpWebResponse)request.GetResponse())
+                {
+                    if (response.ResponseUri == null || response.ResponseUri.Scheme != Uri.UriSchemeHttps)
+                        throw new WebException("Сервер библиотеки перенаправил загрузку на небезопасный HTTP-адрес.");
+                    using (var input = response.GetResponseStream())
+                    using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    {
+                        byte[] buffer = new byte[81920]; int read;
+                        while ((read = input.Read(buffer, 0, buffer.Length)) > 0) output.Write(buffer, 0, read);
+                        output.Flush();
+                    }
+                }
                 if (!string.IsNullOrEmpty(sha1) && !Hash(temporary).Equals(sha1, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("SHA-1 библиотеки не совпал: " + path);
                 if (File.Exists(path)) File.Replace(temporary, path, null);
@@ -237,6 +273,16 @@ namespace PotatoLauncher.Services
                     string target = Path.Combine(destination, name); entry.ExtractToFile(target, true);
                 }
             }
+        }
+        private static string SafeCombine(string root, string relative)
+        {
+            if (string.IsNullOrWhiteSpace(relative) || Path.IsPathRooted(relative))
+                throw new InvalidDataException("Метаданные содержат небезопасный путь библиотеки.");
+            string fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            string fullPath = Path.GetFullPath(Path.Combine(fullRoot, relative.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar)));
+            if (!fullPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Путь библиотеки выходит за пределы папки игры.");
+            return fullPath;
         }
         private static string MavenPath(string coordinate)
         {
