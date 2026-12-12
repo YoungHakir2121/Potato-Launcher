@@ -205,19 +205,29 @@ namespace PotatoLauncher.Services
 
         private static void Download(string url, string path, string sha1, Action<string> report, string message)
         {
-            if (string.IsNullOrWhiteSpace(url)) throw new InvalidOperationException("В метаданных отсутствует URL загрузки.");
+            Uri downloadUri;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out downloadUri) || downloadUri.Scheme != Uri.UriSchemeHttps)
+                throw new InvalidDataException("Разрешены только HTTPS-ссылки загрузки Minecraft.");
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             if (File.Exists(path) && !string.IsNullOrEmpty(sha1) && Hash(path).Equals(sha1, StringComparison.OrdinalIgnoreCase)) return;
             report(message);
-            using (var client = new WebClient())
+            string temporary = path + ".potato-download";
+            try
             {
-                client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.6.0";
-                client.DownloadFile(url, path);
+                if (File.Exists(temporary)) File.Delete(temporary);
+                using (var client = new WebClient())
+                {
+                    client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.10.1";
+                    client.DownloadFile(downloadUri, temporary);
+                }
+                if (!string.IsNullOrEmpty(sha1) && !Hash(temporary).Equals(sha1, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Проверка SHA-1 не пройдена: " + Path.GetFileName(path));
+                if (File.Exists(path)) File.Replace(temporary, path, null);
+                else File.Move(temporary, path);
             }
-            if (!string.IsNullOrEmpty(sha1) && !Hash(path).Equals(sha1, StringComparison.OrdinalIgnoreCase))
+            finally
             {
-                try { File.Delete(path); } catch { }
-                throw new InvalidDataException("Проверка SHA-1 не пройдена: " + Path.GetFileName(path));
+                if (File.Exists(temporary)) try { File.Delete(temporary); } catch { }
             }
         }
 
@@ -231,7 +241,7 @@ namespace PotatoLauncher.Services
         {
             using (var client = new WebClient())
             {
-                client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.6.0";
+                client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.10.1";
                 return Json.Deserialize<Dictionary<string, object>>(client.DownloadString(url));
             }
         }
