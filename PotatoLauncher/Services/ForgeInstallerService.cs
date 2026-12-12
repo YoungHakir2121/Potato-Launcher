@@ -10,7 +10,8 @@ namespace PotatoLauncher.Services
     {
         public static string InstallClient(string javaPath, string gameDirectory, string minecraftVersion, string forgeVersion, Action<string> report)
         {
-            if (string.IsNullOrWhiteSpace(javaPath) || !File.Exists(javaPath)) throw new FileNotFoundException("Java не найдена.", javaPath);\n            if (string.IsNullOrWhiteSpace(gameDirectory)) throw new ArgumentException("Не указана папка экземпляра.");
+            if (string.IsNullOrWhiteSpace(javaPath) || !File.Exists(javaPath)) throw new FileNotFoundException("Java не найдена.", javaPath);
+            if (string.IsNullOrWhiteSpace(gameDirectory)) throw new ArgumentException("Не указана папка экземпляра.");
             if (!IsSafeVersion(minecraftVersion) || !IsSafeVersion(forgeVersion)) throw new ArgumentException("Некорректная версия Minecraft или Forge.");
             Directory.CreateDirectory(gameDirectory);
             string fullVersion = minecraftVersion + "-" + forgeVersion;
@@ -18,11 +19,8 @@ namespace PotatoLauncher.Services
             Directory.CreateDirectory(installerDir);
             string installer = Path.Combine(installerDir, "forge-" + fullVersion + "-installer.jar");
             string url = "https://maven.minecraftforge.net/net/minecraftforge/forge/" + Uri.EscapeDataString(fullVersion) + "/forge-" + Uri.EscapeDataString(fullVersion) + "-installer.jar";
-            if (!File.Exists(installer) || new FileInfo(installer).Length < 10000)
-            {
-                report("Загрузка официального Forge Installer " + fullVersion + "...");
-                NetworkDownloadService.DownloadInstaller(url, installer, 10000);
-            }
+            if (!File.Exists(installer) || new FileInfo(installer).Length < 10000) report("Загрузка официального Forge Installer " + fullVersion + "...");
+            NetworkDownloadService.DownloadInstaller(url, installer, 10000);
             report("Установка Forge " + fullVersion + " в выбранный экземпляр...");
             var start = new ProcessStartInfo
             {
