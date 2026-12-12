@@ -205,7 +205,7 @@ namespace PotatoLauncher.Services
             if (string.IsNullOrEmpty(mainClass)) throw new InvalidOperationException("В метаданных отсутствует mainClass.");
 
             var args = new StringBuilder();
-            args.Append("-Xms256M -Xmx").Append(Math.Max(512, Math.Min(memoryMb, 1536))).Append("M ");
+            args.Append("-Xms256M -Xmx").Append(Math.Max(512, Math.Min(memoryMb, 2048))).Append("M ");
             args.Append("-Djava.library.path=").Append(Quote(nativesDir)).Append(' ');
             args.Append("-cp ").Append(Quote(string.Join(Path.PathSeparator.ToString(), cp))).Append(' ');
             args.Append(Quote(mainClass));
