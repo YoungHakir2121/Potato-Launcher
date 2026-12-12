@@ -51,7 +51,6 @@ namespace PotatoLauncher.Services
             EnsureInside(gameRoot, versionDir);
             Directory.CreateDirectory(versionDir);
             string installMarker = Path.Combine(versionDir, "potato-install.json");
-            if (File.Exists(installMarker)) File.Delete(installMarker);
             report("Получение официального списка версий…");
             var manifest = GetCachedManifest(cancellationToken);
             ValidateManifest(manifest);
@@ -147,8 +146,8 @@ namespace PotatoLauncher.Services
             {
                 { "installed", true }, { "version", versionId }, { "installedUtc", DateTime.UtcNow.ToString("o") }
             }), Encoding.UTF8);
-            if (File.Exists(installMarker)) File.Delete(installMarker);
-            File.Move(markerTemporary, installMarker);
+            if (File.Exists(installMarker)) File.Replace(markerTemporary, installMarker, null);
+            else File.Move(markerTemporary, installMarker);
             return new InstallResult { VersionId = versionId, VersionDirectory = versionDir, Message = "Клиент и доступные зависимости установлены." };
         }
 
@@ -324,12 +323,13 @@ namespace PotatoLauncher.Services
                     catch (InvalidDataException) { throw; }
                     catch (WebException ex)
                     {
+                        cancellationToken.ThrowIfCancellationRequested();
                         lastError = ex;
                         var response = ex.Response as HttpWebResponse;
                         int status = response == null ? 0 : (int)response.StatusCode;
                         if (status != 0 && status != 408 && status != 429 && status < 500) throw;
                     }
-                    catch (IOException ex) { lastError = ex; }
+                    catch (IOException ex) { cancellationToken.ThrowIfCancellationRequested(); lastError = ex; }
                     if (attempt < 2)
                     {
                         cancellationToken.WaitHandle.WaitOne(TimeSpan.FromSeconds(1 << attempt));
