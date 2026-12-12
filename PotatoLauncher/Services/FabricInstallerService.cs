@@ -35,12 +35,9 @@ namespace PotatoLauncher.Services
             string installerDirectory = Path.Combine(AppPaths.RuntimeDirectory, "installers");
             Directory.CreateDirectory(installerDirectory);
             string installerPath = Path.Combine(installerDirectory, "fabric-installer-" + installerVersion + ".jar");
-            if (!File.Exists(installerPath) || new FileInfo(installerPath).Length < 10000)
-            {
-                string url = "https://maven.fabricmc.net/net/fabricmc/fabric-installer/" + installerVersion + "/fabric-installer-" + installerVersion + ".jar";
-                report("Загрузка официального Fabric Installer " + installerVersion + "...");
-                NetworkDownloadService.DownloadInstaller(url, installerPath, 10000);
-            }
+            if (!File.Exists(installerPath) || new FileInfo(installerPath).Length < 10000) report("Загрузка официального Fabric Installer " + installerVersion + "...");
+            string installerUrl = "https://maven.fabricmc.net/net/fabricmc/fabric-installer/" + installerVersion + "/fabric-installer-" + installerVersion + ".jar";
+            NetworkDownloadService.DownloadInstaller(installerUrl, installerPath, 10000);
             report("Установка Fabric Loader " + loaderVersion + " для Minecraft " + minecraftVersion + "...");
             var start = new ProcessStartInfo
             {
