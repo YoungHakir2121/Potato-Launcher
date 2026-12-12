@@ -206,8 +206,9 @@ namespace PotatoLauncher.Services
         }
         private static string Sanitize(string value)
         {
+            value = value ?? "";
             foreach (char c in Path.GetInvalidFileNameChars()) value = value.Replace(c, '_');
-            return (value ?? "").Trim().Trim('.');
+            return value.Trim().Trim('.');
         }
         private static string Hash(string path, bool sha512)
         {

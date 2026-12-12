@@ -24,7 +24,7 @@
 - Local offline profiles (not Microsoft authentication).
 - Historical version selection using Mojang's official version metadata catalog.
 - Legacy client, library, native and asset installation.
-- Local Java runtime slots for Java 8, 17 and 21.
+- Local Java runtime slots for Java 8, 17, 21 and 25.
 - Separate game instances and modpack import.
 - Portable mode.
 
@@ -60,7 +60,7 @@ Branch builds upload Windows packages and checksums as workflow artifacts. The C
 ## Compatibility notes
 
 - Offline profiles are local-only. They do not authenticate with Microsoft and cannot join servers that require online-mode authentication.
-- Java 8 is commonly required by older Minecraft versions; newer versions may require Java 17 or 21.
+- Java 8 is commonly required by older Minecraft versions; newer versions may require Java 17, 21 or 25 (Minecraft 26.1+).
 - The installer checks for .NET Framework 4.8 but does not bundle it.
 - Some very early Classic/Indev/Infdev builds do not provide modern Mojang version metadata and are not guaranteed to install.
 - Modern launch argument expansion and mod-loader launch compatibility remain incomplete.

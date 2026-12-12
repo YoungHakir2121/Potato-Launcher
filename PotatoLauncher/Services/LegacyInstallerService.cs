@@ -143,6 +143,32 @@ namespace PotatoLauncher.Services
                         string objectPath = Path.Combine(assetsRoot, "objects", hash.Substring(0, 2), hash);
                         Download("https://resources.download.minecraft.net/" + hash.Substring(0, 2) + "/" + hash, objectPath, hash, report, "Ресурс: " + pair.Key, cancellationToken, progress);
                     });
+
+                    // Older Minecraft releases still read resources from legacy folders,
+                    // although modern Mojang metadata stores every object in assets/objects.
+                    bool virtualAssets = GetBoolean(index, "virtual");
+                    bool mapToResources = GetBoolean(index, "map_to_resources");
+                    if (virtualAssets || mapToResources)
+                    {
+                        foreach (var pair in objects.Cast<KeyValuePair<string, object>>())
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            var item = pair.Value as Dictionary<string, object>;
+                            if (item == null) continue;
+                            string hash = GetString(item, "hash");
+                            if (!IsSha1(hash))
+                                throw new InvalidDataException("Индекс ресурсов содержит некорректный SHA-1: " + pair.Key);
+
+                            string objectPath = Path.Combine(assetsRoot, "objects", hash.Substring(0, 2), hash);
+                            if (!File.Exists(objectPath))
+                                throw new FileNotFoundException("Не найден загруженный ресурс Minecraft: " + pair.Key, objectPath);
+
+                            if (virtualAssets)
+                                CopyLegacyAsset(objectPath, Path.Combine(assetsRoot, "virtual", assetIndexId), pair.Key, hash);
+                            if (mapToResources)
+                                CopyLegacyAsset(objectPath, Path.Combine(gameRoot, "resources"), pair.Key, hash);
+                        }
+                    }
                 }
             }
 
@@ -194,7 +220,7 @@ namespace PotatoLauncher.Services
                     .Replace("${user_type}", "legacy").Replace("${version_name}", versionId)
                     .Replace("${game_directory}", Quote(gameRoot)).Replace("${assets_root}", Quote(Path.Combine(gameRoot, "assets")))
                     .Replace("${assets_index_name}", GetString(GetObject(meta, "assetIndex"), "id"))
-                    .Replace("${game_assets}", Quote(Path.Combine(gameRoot, "assets")));
+                    .Replace("${game_assets}", Quote(GetLegacyGameAssetsDirectory(gameRoot, meta)));
                 args.Append(' ').Append(expanded);
             }
             else
@@ -216,6 +242,33 @@ namespace PotatoLauncher.Services
                 CreateNoWindow = false
             };
             return Process.Start(start);
+        }
+
+        private static string GetLegacyGameAssetsDirectory(string gameRoot, Dictionary<string, object> meta)
+        {
+            string assetIndexId = GetString(GetObject(meta, "assetIndex"), "id");
+            if (!string.IsNullOrWhiteSpace(assetIndexId))
+            {
+                string indexPath = Path.Combine(gameRoot, "assets", "indexes", assetIndexId + ".json");
+                if (File.Exists(indexPath))
+                {
+                    var index = ReadJson(indexPath);
+                    if (GetBoolean(index, "virtual"))
+                        return Path.Combine(gameRoot, "assets", "virtual", assetIndexId);
+                    if (GetBoolean(index, "map_to_resources"))
+                        return Path.Combine(gameRoot, "resources");
+                }
+            }
+            return Path.Combine(gameRoot, "assets");
+        }
+
+        private static void CopyLegacyAsset(string source, string destinationRoot, string relativePath, string expectedHash)
+        {
+            string target = SafeCombine(destinationRoot, relativePath);
+            string directory = Path.GetDirectoryName(target);
+            if (!Directory.Exists(directory)) Directory.CreateDirectory(directory);
+            if (File.Exists(target) && Hash(target).Equals(expectedHash, StringComparison.OrdinalIgnoreCase)) return;
+            File.Copy(source, target, true);
         }
 
         private static bool AllowedByRules(Dictionary<string, object> lib)
@@ -555,6 +608,11 @@ namespace PotatoLauncher.Services
             if (list == null) return result;
             foreach (var item in list) { var obj = item as Dictionary<string, object>; if (obj != null) result.Add(obj); }
             return result;
+        }
+        private static bool GetBoolean(Dictionary<string, object> d, string key)
+        {
+            object value;
+            return d != null && d.TryGetValue(key, out value) && value is bool && (bool)value;
         }
         private static string GetString(Dictionary<string, object> d, string key)
         {

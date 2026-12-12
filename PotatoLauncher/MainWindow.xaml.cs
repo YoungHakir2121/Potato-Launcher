@@ -33,7 +33,7 @@ namespace PotatoLauncher
                 : _settings.GameDirectory;
             SelectComboByTag(VersionBox, string.IsNullOrWhiteSpace(_settings.SelectedVersion) ? "b1.7.3" : _settings.SelectedVersion);
             SelectComboByTag(GraphicsProfileBox, string.IsNullOrWhiteSpace(_settings.GraphicsProfile) ? "max" : _settings.GraphicsProfile);
-            SelectComboByTag(JavaMajorBox, (_settings.PreferredJavaMajor == 17 || _settings.PreferredJavaMajor == 21 ? _settings.PreferredJavaMajor : 8).ToString());
+            SelectComboByTag(JavaMajorBox, (_settings.PreferredJavaMajor == 17 || _settings.PreferredJavaMajor == 21 || _settings.PreferredJavaMajor == 25 ? _settings.PreferredJavaMajor : 8).ToString());
             foreach (ComboBoxItem item in MemoryBox.Items)
                 if (Convert.ToInt32(item.Tag) == _settings.MemoryMb) MemoryBox.SelectedItem = item;
             if (MemoryBox.SelectedItem == null) SelectComboByTag(MemoryBox, "768");
@@ -120,6 +120,7 @@ namespace PotatoLauncher
             if (major == 8) return _settings.Java8Path ?? "";
             if (major == 17) return _settings.Java17Path ?? "";
             if (major == 21) return _settings.Java21Path ?? "";
+            if (major == 25) return _settings.Java25Path ?? "";
             return "";
         }
 
@@ -286,10 +287,11 @@ namespace PotatoLauncher
         {
             InstallJavaButton.IsEnabled = false;
             DetectJavaButton.IsEnabled = false;
+            int major = 8;
             try
             {
                 var selectedJava = JavaMajorBox.SelectedItem as ComboBoxItem;
-                int major = selectedJava == null ? 8 : Convert.ToInt32(selectedJava.Tag);
+                major = selectedJava == null ? 8 : Convert.ToInt32(selectedJava.Tag);
                 string installed = await Task.Run(() => JavaInstallerService.InstallJava(major, message =>
                     Dispatcher.Invoke(() => StatusText.Text = message)));
                 _javaPath = installed;
@@ -298,6 +300,7 @@ namespace PotatoLauncher
                 if (major == 8) _settings.Java8Path = installed;
                 if (major == 17) _settings.Java17Path = installed;
                 if (major == 21) _settings.Java21Path = installed;
+                if (major == 25) _settings.Java25Path = installed;
                 SettingsService.Save(_settings);
                 UpdateJavaStatus();
                 StatusText.Text = "Java " + major + " установлена и выбрана для запуска.";
@@ -308,7 +311,7 @@ namespace PotatoLauncher
             catch (Exception ex)
             {
                 StatusText.Text = "Ошибка установки Java: " + ex.Message;
-                MessageBox.Show("Не удалось установить Java 8.\n\n" + ex.Message +
+                MessageBox.Show("Не удалось установить Java " + major + ".\n\n" + ex.Message +
                     "\n\nПроверь подключение к интернету и доступность api.adoptium.net.",
                     "Установка Java", MessageBoxButton.OK, MessageBoxImage.Error);
             }
@@ -353,11 +356,11 @@ namespace PotatoLauncher
         {
             try
             {
-                var versionItem = VersionBox.SelectedItem as ComboBoxItem;
                 var profileItem = GraphicsProfileBox.SelectedItem as ComboBoxItem;
-                string version = versionItem == null ? "b1.7.3" : Convert.ToString(versionItem.Tag);
+                string version = SelectedInstanceVersion();
+                string gameRoot = SelectedGameRoot();
                 string profile = profileItem == null ? "max" : Convert.ToString(profileItem.Tag);
-                GraphicsPatchResult result = LegacyGraphicsPatchService.Apply(GameDirectoryBox.Text, version, profile);
+                GraphicsPatchResult result = LegacyGraphicsPatchService.Apply(gameRoot, version, profile);
 
                 _settings.SelectedVersion = version;
                 _settings.GraphicsProfile = profile;
@@ -523,7 +526,7 @@ namespace PotatoLauncher
             }
         }
 
-        private void LaunchGame_Click(object sender, RoutedEventArgs e)
+        private async void LaunchGame_Click(object sender, RoutedEventArgs e)
         {
             string name = (PlayerNameBox.Text ?? "").Trim();
             if (!OfflineAccountService.IsValidUsername(name))
@@ -575,10 +578,13 @@ namespace PotatoLauncher
                     int selectedJavaMajor = JavaService.GetMajorVersion(_javaPath);
                     if (selectedJavaMajor < requiredJava)
                     {
-                        string suitable = requiredJava <= 8 ? _settings.Java8Path :
-                            (requiredJava <= 17 ? _settings.Java17Path : _settings.Java21Path);
+                        if (requiredJava > 25)
+                            throw new NotSupportedException("Minecraft требует Java " + requiredJava + ", но встроенный установщик лаунчера пока поддерживает Java максимум 25. Установи более новую Java вручную.");
+                        int suitableMajor = requiredJava <= 8 ? 8 : (requiredJava <= 17 ? 17 : (requiredJava <= 21 ? 21 : 25));
+                        string suitable = suitableMajor == 8 ? _settings.Java8Path :
+                            (suitableMajor == 17 ? _settings.Java17Path : (suitableMajor == 21 ? _settings.Java21Path : _settings.Java25Path));
                         if (string.IsNullOrWhiteSpace(suitable) || !File.Exists(suitable))
-                            suitable = JavaService.FindJavaForMajor(requiredJava <= 8 ? 8 : (requiredJava <= 17 ? 17 : 21));
+                            suitable = JavaService.FindJavaForMajor(suitableMajor);
                         if (string.IsNullOrWhiteSpace(suitable) || !File.Exists(suitable))
                             throw new InvalidOperationException("Для этой версии Minecraft требуется Java " + requiredJava + ". Выбери её в списке Java и нажми «Установить выбранную Java».");
                         _javaPath = suitable;
@@ -586,8 +592,24 @@ namespace PotatoLauncher
                         SettingsService.Save(_settings);
                         UpdateJavaStatus();
                     }
-                    ModernLaunchService.Launch(gameRoot, launchVersionId, _javaPath, session.Username, session.Uuid, memory,
-                        message => Dispatcher.Invoke(() => StatusText.Text = message));
+                    string javaForLaunch = _javaPath;
+                    LaunchButton.IsEnabled = false;
+                    InstallButton.IsEnabled = false;
+                    ImportModpackButton.IsEnabled = false;
+                    InstallLoaderButton.IsEnabled = false;
+                    try
+                    {
+                        await Task.Run(() => ModernLaunchService.Launch(gameRoot, launchVersionId, javaForLaunch,
+                            session.Username, session.Uuid, memory,
+                            message => Dispatcher.Invoke(() => StatusText.Text = message)));
+                    }
+                    finally
+                    {
+                        LaunchButton.IsEnabled = true;
+                        InstallButton.IsEnabled = true;
+                        ImportModpackButton.IsEnabled = true;
+                        InstallLoaderButton.IsEnabled = true;
+                    }
                 }
                 else
                     LegacyInstallerService.Launch(gameRoot, launchVersionId, _javaPath, session.Username, session.Uuid, memory);

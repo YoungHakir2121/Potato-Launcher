@@ -82,6 +82,7 @@ namespace PotatoLauncher.Services
             string mainClass = Get(top, "mainClass");
             if (string.IsNullOrEmpty(mainClass)) throw new InvalidDataException("В профиле отсутствует mainClass.");
             string assetIndex = Get(Obj(baseMeta, "assetIndex"), "id");
+            string gameAssets = GetLegacyGameAssetsDirectory(gameRoot, assetsRoot, assetIndex);
             string loggingPath = "";
             var logging = Obj(baseMeta, "logging");
             var clientLogging = Obj(logging, "client");
@@ -89,8 +90,11 @@ namespace PotatoLauncher.Services
             if (loggingFile != null)
             {
                 string logId = Get(loggingFile, "id");
-                loggingPath = Path.Combine(gameRoot, "assets", "log_configs", logId);
-                EnsureFile(Get(loggingFile, "url"), loggingPath, Get(loggingFile, "sha1"), report);
+                if (!string.IsNullOrWhiteSpace(logId))
+                {
+                    loggingPath = SafeCombine(Path.Combine(gameRoot, "assets", "log_configs"), logId);
+                    EnsureFile(Get(loggingFile, "url"), loggingPath, Get(loggingFile, "sha1"), report);
+                }
             }
             string clientJar = Path.Combine(versionsRoot, Get(baseMeta, "id"), Get(baseMeta, "id") + ".jar");
             if (!File.Exists(clientJar)) throw new FileNotFoundException("Не найден клиентский JAR базовой версии. Сначала установи Minecraft.", clientJar);
@@ -102,7 +106,8 @@ namespace PotatoLauncher.Services
                 {"${classpath}", string.Join(Path.PathSeparator.ToString(), classpath)}, {"${classpath_separator}", Path.PathSeparator.ToString()},
                 {"${library_directory}", Path.Combine(gameRoot, "libraries")}, {"${version_name}", Get(top, "id")},
                 {"${game_directory}", gameRoot}, {"${assets_root}", assetsRoot}, {"${assets_index_name}", assetIndex},
-                {"${auth_player_name}", username}, {"${auth_uuid}", uuid}, {"${auth_access_token}", "0"},
+                {"${game_assets}", gameAssets},
+                {"${auth_player_name}", username}, {"${auth_uuid}", uuid}, {"${auth_access_token}", "0"}, {"${auth_session}", "0"},
                 {"${user_type}", "legacy"}, {"${version_type}", Get(top, "type") == "" ? "release" : Get(top, "type")},
                 {"${user_properties}", "{}"}, {"${clientid}", ""}, {"${auth_xuid}", ""}, {"${resolution_width}", "854"}, {"${resolution_height}", "480"},
                 {"${path}", loggingPath}
@@ -298,6 +303,29 @@ namespace PotatoLauncher.Services
                 }
             }
         }
+        private static string GetLegacyGameAssetsDirectory(string gameRoot, string assetsRoot, string assetIndex)
+        {
+            if (!string.IsNullOrWhiteSpace(assetIndex))
+            {
+                string indexPath = SafeCombine(Path.Combine(assetsRoot, "indexes"), assetIndex + ".json");
+                if (File.Exists(indexPath))
+                {
+                    var index = Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(indexPath));
+                    if (IsTrue(index, "virtual"))
+                        return SafeCombine(assetsRoot, Path.Combine("virtual", assetIndex));
+                    if (IsTrue(index, "map_to_resources"))
+                        return Path.Combine(gameRoot, "resources");
+                }
+            }
+            return assetsRoot;
+        }
+
+        private static bool IsTrue(Dictionary<string, object> value, string key)
+        {
+            object raw;
+            return value != null && value.TryGetValue(key, out raw) && raw is bool && (bool)raw;
+        }
+
         private static string SafeCombine(string root, string relative)
         {
             if (string.IsNullOrWhiteSpace(relative) || Path.IsPathRooted(relative))
