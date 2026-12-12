@@ -101,7 +101,7 @@ jobs:
         with:
           tag_name: v2.0.0-preview.2
           target_commitish: release/v2.0.0-preview.2
-          name: Potato Launcher 2.0 Preview 1
+          name: Potato Launcher 2.0 Preview 2
           prerelease: true
           make_latest: false
           generate_release_notes: true
