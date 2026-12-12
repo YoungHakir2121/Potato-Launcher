@@ -23,7 +23,21 @@ namespace PotatoLauncher.Services
                     }
                 }
                 if (!File.Exists(path)) return new LauncherSettings();
-                return new JavaScriptSerializer().Deserialize<LauncherSettings>(File.ReadAllText(path)) ?? new LauncherSettings();
+                try
+                {
+                    return new JavaScriptSerializer().Deserialize<LauncherSettings>(File.ReadAllText(path)) ?? new LauncherSettings();
+                }
+                catch
+                {
+                    // Preserve a damaged settings file for diagnosis instead of silently discarding it.
+                    try
+                    {
+                        string backup = path + ".corrupt-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
+                        File.Copy(path, backup, false);
+                    }
+                    catch { }
+                    return new LauncherSettings();
+                }
             }
             catch { return new LauncherSettings(); }
         }
