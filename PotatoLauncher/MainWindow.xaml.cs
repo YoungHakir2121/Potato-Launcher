@@ -49,6 +49,65 @@ namespace PotatoLauncher
             LoadMojangCatalogAsync();
         }
 
+        private async void LoadMojangCatalogAsync()
+        {
+            string selectedId = SelectedVersionId();
+            VersionBox.IsEnabled = false;
+            StatusText.Text = "Загрузка официального каталога Mojang…";
+            try
+            {
+                string json;
+                using (var client = new WebClient())
+                {
+                    client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.60.0";
+                    client.Encoding = System.Text.Encoding.UTF8;
+                    json = await client.DownloadStringTaskAsync("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json");
+                }
+
+                var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+                var manifest = serializer.Deserialize<Dictionary<string, object>>(json);
+                object rawVersions;
+                var versions = manifest != null && manifest.TryGetValue("versions", out rawVersions)
+                    ? rawVersions as System.Collections.IList : null;
+                if (versions == null || versions.Count == 0)
+                    throw new InvalidDataException("Mojang вернул пустой или некорректный список версий.");
+
+                VersionBox.Items.Clear();
+                foreach (object raw in versions)
+                {
+                    var item = raw as Dictionary<string, object>;
+                    if (item == null) continue;
+                    object rawId, rawType;
+                    if (!item.TryGetValue("id", out rawId) || !item.TryGetValue("type", out rawType)) continue;
+                    string id = Convert.ToString(rawId);
+                    string type = Convert.ToString(rawType);
+                    if (string.IsNullOrWhiteSpace(id) || id.Length > 64 ||
+                        id.Any(ch => !(char.IsLetterOrDigit(ch) || ch == '.' || ch == '_' || ch == '-'))) continue;
+
+                    string typeLabel = type == "release" ? "Release" :
+                        type == "snapshot" ? "Snapshot" :
+                        type == "old_beta" ? "Beta" :
+                        type == "old_alpha" ? "Alpha" : type;
+                    VersionBox.Items.Add(new ComboBoxItem { Content = typeLabel + " · " + id, Tag = id });
+                }
+
+                SelectComboByTag(VersionBox, selectedId);
+                if (VersionBox.SelectedItem == null && VersionBox.Items.Count > 0) VersionBox.SelectedIndex = 0;
+                StatusText.Text = "Каталог Mojang загружен: " + VersionBox.Items.Count + " версий.";
+            }
+            catch (Exception ex)
+            {
+                StatusText.Text = "Не удалось загрузить каталог Mojang: " + ex.Message;
+                MessageBox.Show("Не удалось получить официальный каталог версий Mojang.\n\n" + ex.Message +
+                    "\n\nПроверь интернет-соединение.", "Каталог Minecraft",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            finally
+            {
+                VersionBox.IsEnabled = true;
+            }
+        }
+
         private async void LoadHardwareSummary()
         {
             try
