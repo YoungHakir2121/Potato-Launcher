@@ -22,10 +22,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Add MSBuild to PATH
-        uses: microsoft/setup-msbuild@v2
+        uses: microsoft/setup-msbuild@v3
 
       - name: Build Release
         shell: pwsh
@@ -73,7 +73,7 @@ jobs:
           if (!(Test-Path 'Installer/PotatoLauncher-Setup-0.50.0.exe')) { throw 'Installer EXE was not created.' }
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: PotatoLauncher-0.50.0-Windows
           if-no-files-found: error
