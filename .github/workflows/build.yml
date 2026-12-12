@@ -47,6 +47,10 @@ jobs:
         shell: pwsh
         run: ./scripts/Test-MojangApi.ps1
 
+      - name: Test launch rules and Windows argument quoting
+        shell: pwsh
+        run: ./scripts/Test-LauncherCore.ps1
+
       - name: Build Release
         shell: pwsh
         run: msbuild PotatoLauncher.sln /m /t:Build /p:Configuration=Release '/p:Platform=Any CPU' /verbosity:minimal
