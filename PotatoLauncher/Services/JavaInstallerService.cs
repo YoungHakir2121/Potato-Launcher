@@ -20,14 +20,14 @@ namespace PotatoLauncher.Services
             string packageType = major == 8 ? "jre" : "jdk"; // Temurin 17/21 distributions are provided as JDKs.
             string url = "https://api.adoptium.net/v3/binary/latest/" + major + "/ga/windows/" + architecture + "/" + packageType + "/hotspot/normal/eclipse";
             string root = Path.Combine(AppPaths.RuntimeDirectory, "java" + major);
-            string temp = Path.Combine(Path.GetTempPath(), "potato-java8-" + Guid.NewGuid().ToString("N") + ".zip");
+            string temp = Path.Combine(Path.GetTempPath(), "potato-java-" + major + "-" + Guid.NewGuid().ToString("N") + ".zip");
             Directory.CreateDirectory(root);
             try
             {
                 report?.Invoke("Скачивание Java " + major + " " + architecture + " с Eclipse Adoptium…");
                 using (var client = new WebClient())
                 {
-                    client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.6.0";
+                    client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.20.0";
                     client.DownloadFile(url, temp);
                 }
                 report?.Invoke("Распаковка Java " + major + "…");
@@ -40,12 +40,32 @@ namespace PotatoLauncher.Services
                 if (string.IsNullOrEmpty(java))
                     throw new InvalidDataException("В архиве Java не найден bin\\java.exe.");
 
-                if (Directory.Exists(root)) Directory.Delete(root, true);
-                Directory.Move(staging, root);
-                string installedJava = Directory.GetFiles(root, "java.exe", SearchOption.AllDirectories)
-                    .First(p => p.IndexOf(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) >= 0);
-                report?.Invoke("Java " + major + " установлена локально.");
-                return installedJava;
+                // Keep the previous runtime until the replacement has been extracted and validated.
+                string backup = root + ".old";
+                if (Directory.Exists(backup)) Directory.Delete(backup, true);
+                bool movedOld = false;
+                try
+                {
+                    if (Directory.Exists(root))
+                    {
+                        Directory.Move(root, backup);
+                        movedOld = true;
+                    }
+                    Directory.Move(staging, root);
+                    string installedJava = Directory.GetFiles(root, "java.exe", SearchOption.AllDirectories)
+                        .FirstOrDefault(p => p.IndexOf(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) >= 0);
+                    if (string.IsNullOrEmpty(installedJava))
+                        throw new InvalidDataException("После установки не найден bin\\java.exe.");
+                    if (Directory.Exists(backup)) Directory.Delete(backup, true);
+                    report?.Invoke("Java " + major + " установлена локально.");
+                    return installedJava;
+                }
+                catch
+                {
+                    if (Directory.Exists(root)) Directory.Delete(root, true);
+                    if (movedOld && Directory.Exists(backup)) Directory.Move(backup, root);
+                    throw;
+                }
             }
             finally
             {
