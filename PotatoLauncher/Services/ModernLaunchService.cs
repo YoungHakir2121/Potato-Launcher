@@ -206,11 +206,23 @@ namespace PotatoLauncher.Services
         private static void EnsureFile(string url, string path, string sha1, Action<string> report)
         {
             if (string.IsNullOrEmpty(url)) return;
+            Uri downloadUri;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out downloadUri) || downloadUri.Scheme != Uri.UriSchemeHttps)
+                throw new InvalidDataException("Разрешены только HTTPS-ссылки библиотек Minecraft.");
             if (File.Exists(path) && (string.IsNullOrEmpty(sha1) || Hash(path).Equals(sha1, StringComparison.OrdinalIgnoreCase))) return;
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             report("Проверка библиотеки: " + Path.GetFileName(path));
-            using (var wc = new WebClient()) { wc.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.10.0"; wc.DownloadFile(url, path); }
-            if (!string.IsNullOrEmpty(sha1) && !Hash(path).Equals(sha1, StringComparison.OrdinalIgnoreCase)) { try { File.Delete(path); } catch { } throw new InvalidDataException("SHA-1 библиотеки не совпал: " + path); }
+            string temporary = path + ".potato-download";
+            try
+            {
+                if (File.Exists(temporary)) File.Delete(temporary);
+                using (var wc = new WebClient()) { wc.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.10.1"; wc.DownloadFile(downloadUri, temporary); }
+                if (!string.IsNullOrEmpty(sha1) && !Hash(temporary).Equals(sha1, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("SHA-1 библиотеки не совпал: " + path);
+                if (File.Exists(path)) File.Replace(temporary, path, null);
+                else File.Move(temporary, path);
+            }
+            finally { if (File.Exists(temporary)) try { File.Delete(temporary); } catch { } }
         }
 
         private static void ExtractNativeJar(string jar, string destination, List<object> excludes)
