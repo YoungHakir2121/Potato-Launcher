@@ -1,7 +1,7 @@
 <Window x:Class="PotatoLauncher.MainWindow"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="Potato Launcher 0.10.0" Height="780" Width="1020" MinHeight="700" MinWidth="920"
+ Title="Potato Launcher 0.10.1" Height="780" Width="1020" MinHeight="700" MinWidth="920"
  WindowStartupLocation="CenterScreen" Background="#101216" Foreground="#F1F4F7">
  <Grid Margin="24">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
