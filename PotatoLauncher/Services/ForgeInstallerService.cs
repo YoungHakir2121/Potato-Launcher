@@ -25,7 +25,7 @@ namespace PotatoLauncher.Services
             var start = new ProcessStartInfo
             {
                 FileName = javaPath,
-                Arguments = "-jar \"" + installer + "\" --installClient \"" + gameDirectory + "\"",
+                Arguments = "-jar " + ProcessArgumentEscaping.Quote(installer) + " --installClient " + ProcessArgumentEscaping.Quote(gameDirectory),
                 WorkingDirectory = gameDirectory,
                 UseShellExecute = false,
                 CreateNoWindow = true,
