@@ -11,6 +11,12 @@ public sealed class LauncherPaths
 
     private LauncherPaths(string root) => Root = root;
 
+    public string InstanceDirectory(Guid instanceId) =>
+        Path.Combine(InstancesDirectory, instanceId.ToString("N"));
+
+    public string InstanceGameDirectory(Guid instanceId) =>
+        Path.Combine(InstanceDirectory(instanceId), "game");
+
     public static LauncherPaths Create(string applicationDirectory)
     {
         var portableMarker = Path.Combine(applicationDirectory, "portable.flag");
