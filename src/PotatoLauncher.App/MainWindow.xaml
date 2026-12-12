@@ -27,19 +27,15 @@
                     <Border Background="#252D39" CornerRadius="7" Padding="10" Margin="0,0,0,5">
                         <TextBlock Text="▦   Каталог версий" FontWeight="SemiBold" />
                     </Border>
-                    <TextBlock Text="◇   Экземпляры" Foreground="{StaticResource ForegroundMuted}"
-                               Padding="10" />
-                    <TextBlock Text="♙   Аккаунты" Foreground="{StaticResource ForegroundMuted}"
-                               Padding="10" />
-                    <TextBlock Text="⚙   Настройки" Foreground="{StaticResource ForegroundMuted}"
-                               Padding="10" />
+                    <TextBlock Text="◇   Экземпляры" Foreground="{StaticResource ForegroundMuted}" Padding="10" />
+                    <TextBlock Text="♙   Аккаунты" Foreground="{StaticResource ForegroundMuted}" Padding="10" />
+                    <TextBlock Text="⚙   Настройки" Foreground="{StaticResource ForegroundMuted}" Padding="10" />
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom">
                     <Border Height="1" Background="{StaticResource PanelBorder}" Margin="0,12,0,12" />
-                    <TextBlock Text="OFFLINE-FIRST" Foreground="{StaticResource Accent}"
-                               FontSize="10" FontWeight="Bold" />
-                    <TextBlock Text="Без обязательной регистрации" Foreground="{StaticResource ForegroundMuted}"
-                               FontSize="11" Margin="0,4,0,0" />
+                    <TextBlock Text="OFFLINE-FIRST" Foreground="{StaticResource Accent}" FontSize="10" FontWeight="Bold" />
+                    <TextBlock Text="{Binding JavaStatus}" Foreground="{StaticResource ForegroundMuted}"
+                               FontSize="10" Margin="0,5,0,0" TextWrapping="Wrap" />
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -70,8 +66,8 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0">
-                        <TextBlock Text="VERSION CATALOG" FontSize="10"
-                                   FontWeight="Bold" Foreground="{StaticResource ForegroundMuted}" />
+                        <TextBlock Text="VERSION CATALOG" FontSize="10" FontWeight="Bold"
+                                   Foreground="{StaticResource ForegroundMuted}" />
                         <TextBlock Text="{Binding Versions.Count, StringFormat={}{0} версий в каталоге}"
                                    FontSize="16" FontWeight="SemiBold" Margin="0,4,0,0" />
                     </StackPanel>
@@ -121,16 +117,30 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="130" />
                                         <ColumnDefinition Width="120" />
+                                        <ColumnDefinition Width="85" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
                                         <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" />
-                                        <TextBlock Text="{Binding Id}" FontSize="10"
-                                                   Foreground="{StaticResource ForegroundMuted}" />
+                                        <TextBlock Text="{Binding Id}" FontSize="10" Foreground="{StaticResource ForegroundMuted}" />
                                     </StackPanel>
                                     <TextBlock Grid.Column="1" Text="{Binding Kind}" VerticalAlignment="Center"
                                                Foreground="{StaticResource ForegroundMuted}" />
                                     <TextBlock Grid.Column="2" Text="{Binding Source}" VerticalAlignment="Center"
                                                Foreground="{StaticResource Accent}" />
+                                    <TextBlock Grid.Column="3" Text="Установка" VerticalAlignment="Center" FontSize="10"
+                                               Foreground="{StaticResource ForegroundMuted}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="Недоступно" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsInstallable}" Value="True">
+                                                        <Setter Property="Text" Value="Доступно" />
+                                                        <Setter Property="Foreground" Value="{StaticResource Accent}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
                                 </Grid>
                             </DataTemplate>
                         </ListView.ItemTemplate>
@@ -141,16 +151,17 @@
             <Grid Grid.Row="3" Margin="0,12,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="300" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Foreground="{StaticResource ForegroundMuted}"
-                           VerticalAlignment="Center" />
+                           VerticalAlignment="Center" Margin="0,0,14,0" />
                 <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
                     <TextBox Width="145" Text="{Binding PlayerName, UpdateSourceTrigger=PropertyChanged}"
                              ToolTip="Имя офлайн-профиля" Margin="0,0,8,0" />
-                    <Button Content="Добавить аккаунт" Command="{Binding CreateAccountCommand}"
+                    <Button Content="Добавить аккаунт" Command="{Binding CreateAccountCommand}" Padding="12,8" Margin="0,0,8,0" />
+                    <Button Content="Установить и запустить" Command="{Binding LaunchCommand}"
                             Background="{StaticResource Accent}" Foreground="#142019"
-                            FontWeight="SemiBold" Padding="12,8" />
+                            FontWeight="SemiBold" Padding="14,8" />
                 </StackPanel>
             </Grid>
         </Grid>

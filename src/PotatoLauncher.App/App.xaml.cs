@@ -5,12 +5,16 @@ using PotatoLauncher.Core.Abstractions;
 using PotatoLauncher.Core.Services;
 using PotatoLauncher.Infrastructure.Catalog;
 using PotatoLauncher.Infrastructure.Storage;
+using PotatoLauncher.LauncherEngine.Install;
+using PotatoLauncher.LauncherEngine.Launch;
 using PotatoLauncher.App.ViewModels;
 
 namespace PotatoLauncher.App;
 
 public partial class App : Application
 {
+    private HttpClient? _httpClient;
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -23,26 +27,25 @@ public partial class App : Application
             Directory.CreateDirectory(paths.InstancesDirectory);
             Directory.CreateDirectory(paths.LogsDirectory);
 
-            var httpClient = new HttpClient
-            {
-                Timeout = TimeSpan.FromSeconds(30)
-            };
+            _httpClient = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
 
+            var catalogStore = new JsonVersionCatalogStore(paths.CatalogFile);
             var sources = new IVersionSource[]
             {
-                new MojangManifestSource(httpClient),
+                new MojangManifestSource(_httpClient),
                 new HistoricalArchiveSource(),
                 new LocalProfileSource(Path.Combine(paths.GameDirectory, "versions"))
             };
+            var catalog = new VersionCatalogService(sources, catalogStore);
 
-            var catalog = new VersionCatalogService(
-                sources,
-                new JsonVersionCatalogStore(paths.CatalogFile));
-
+            var installer = new MinecraftInstallService(_httpClient, catalogStore, paths.GameDirectory);
+            var launcher = new MinecraftLaunchService(installer, new MinecraftProcessLauncher());
             var viewModel = new MainViewModel(
                 catalog,
                 new JsonAccountStore(paths.AccountsFile),
-                new OfflineAccountService());
+                new OfflineAccountService(),
+                launcher,
+                JavaRuntimeLocator.Find());
 
             var window = new MainWindow { DataContext = viewModel };
             MainWindow = window;
@@ -59,5 +62,11 @@ public partial class App : Application
                 MessageBoxImage.Error);
             Shutdown(1);
         }
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _httpClient?.Dispose();
+        base.OnExit(e);
     }
 }
