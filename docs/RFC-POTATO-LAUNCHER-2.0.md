@@ -203,10 +203,11 @@ Rewrite не должен означать потерю функциональн
 
 - Первая поддерживаемая платформа — Windows; OS rules и native classifiers других ОС пока не реализованы.
 - Java должна быть заранее установлена и обнаружена через JAVA_HOME, PATH или стандартные каталоги Program Files.
-- Установка направлена в общий game root. Отдельные изолированные экземпляры и per-instance game directories появятся на этапе D.
+- Vanilla, Fabric и Quilt устанавливаются в отдельные game roots экземпляров. Общие immutable-файлы пока не переиспользуются между ними.
 - Локальные и исторические профили пока нельзя запустить через новый installer; для них требуются отдельные источники/стратегии.
 - Исторические Pre-Classic, Classic, Indev и Infdev не становятся installable только потому, что отображаются в каталоге.
-- Загрузчики пока не установлены; их наследование будет использовать тот же механизм metadata chain после реализации loader installers.
+- Fabric и Quilt используют профильные HTTPS API и стандартный inheritsFrom resolver; Forge и NeoForge требуют отдельной реализации installer processors и пока не поддерживаются.
+- Java должна быть заранее установлена и обнаружена через JAVA_HOME, PATH или стандартные каталоги Program Files.
 - Загрузка реализована последовательно, без параллельного планировщика и глобального content-addressed cache.
 
 ### Следующие требования к движку
@@ -233,14 +234,18 @@ Rewrite не должен означать потерю функциональн
 
 ## 8. Загрузчики и модпаки
 
-Единый интерфейс ILoaderInstaller с конкретными реализациями:
+### Первый реализованный срез (rewrite-v2)
 
-- Fabric.
-- Forge.
-- NeoForge.
-- Quilt.
+- Fabric: получение доступных версий и stable-флага через Meta API, скачивание стандартного profile JSON и сохранение профиля в каталоге выбранного экземпляра.
+- Quilt: аналогичная работа через Quilt Meta API.
+- Оба профиля передаются в Mojang-compatible metadata resolver через inheritsFrom; библиотеки из Maven-координат с URL корневого репозитория разрешаются в пути и скачиваются по HTTPS.
+- В интерфейсе можно создать отдельный Vanilla, Fabric или Quilt экземпляр. Для Fabric/Quilt выбирается последняя stable-версия, если API её предоставляет.
 
-Каждый installer получает Minecraft version, loader version, instance path, cancellation token и возвращает установленный launch profile ID вместе с диагностикой.
+Forge и NeoForge пока не реализованы: их installer-процессоры и трансформация launch profile требуют отдельной стратегии. Простое добавление этих пунктов в UI не считается поддержкой загрузчика.
+
+### Следующий слой
+
+Нужен общий контракт ILoaderInstaller для Fabric, Forge, NeoForge и Quilt с Minecraft version, loader version, instance path, cancellation token, установленным launch profile ID и диагностикой. Для Forge/NeoForge отдельно проверяются installer processor-ы, их Java требования и состав генерируемого classpath.
 
 ### Modrinth
 
@@ -347,7 +352,9 @@ Rewrite не должен означать потерю функциональн
 
 ### Этап D — Instances and loaders
 
-Изоляция экземпляров, общий файловый кэш, Fabric, Forge, NeoForge и Quilt, безопасное клонирование, перенос и удаление.
+**Первый срез реализован в rewrite-v2:** JSON-манифесты с атомарным сохранением, отдельный game root для каждого экземпляра, UI создания и выбора Vanilla/Fabric/Quilt, Fabric/Quilt metadata profile и установка их Maven-библиотек через общий Minecraft resolver.
+
+**Остаётся:** Forge/NeoForge installer processor-ы, общий content-addressed cache/hardlinks, безопасное клонирование/перенос/удаление, настройки Java/RAM/account на экземпляр и полноценный lifecycle нескольких одновременно запущенных экземпляров.
 
 **Готово, когда:** два инстанса с разными loader/mods не влияют друг на друга и переиспользуют общий неизменяемый контент.
 

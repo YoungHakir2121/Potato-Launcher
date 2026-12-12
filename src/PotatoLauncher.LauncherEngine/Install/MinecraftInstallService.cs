@@ -86,16 +86,36 @@ public sealed class MinecraftInstallService
                 var downloads = GetObject(library, "downloads");
                 var artifact = GetObject(downloads, "artifact");
 
+                string? libraryPath = null;
+                string? libraryTarget = null;
                 if (artifact is not null)
                 {
-                    var relativePath = ReadString(artifact, "path") ?? MavenPath(RequiredString(library, "name"));
-                    var target = SafeCombine(_librariesRoot, relativePath);
-                    await DownloadObjectAsync(artifact.Value, target, progress,
-                        $"Библиотека {Path.GetFileName(target)}", cancellationToken);
-                    if (target.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) &&
-                        !classPath.Contains(target, StringComparer.OrdinalIgnoreCase))
-                        classPath.Add(target);
+                    libraryPath = ReadString(artifact.Value, "path") ?? MavenPath(RequiredString(library, "name"));
+                    libraryTarget = SafeCombine(_librariesRoot, libraryPath);
+                    await DownloadObjectAsync(artifact.Value, libraryTarget, progress,
+                        $"Библиотека {Path.GetFileName(libraryTarget)}", cancellationToken);
                 }
+                else
+                {
+                    // Fabric/Quilt launcher profiles commonly publish Maven coordinates plus
+                    // a repository root instead of Mojang's downloads.artifact object.
+                    var repository = ReadString(library, "url");
+                    if (Uri.TryCreate(repository, UriKind.Absolute, out var repositoryUri) &&
+                        repositoryUri.Scheme == Uri.UriSchemeHttps)
+                    {
+                        libraryPath = MavenPath(RequiredString(library, "name"));
+                        libraryTarget = SafeCombine(_librariesRoot, libraryPath);
+                        var urlPath = libraryPath.Replace(Path.DirectorySeparatorChar, '/');
+                        var artifactUri = new Uri(repositoryUri.ToString().TrimEnd('/') + "/" + urlPath);
+                        await DownloadUriAsync(artifactUri, libraryTarget, null, null, progress,
+                            $"Библиотека {Path.GetFileName(libraryTarget)}", cancellationToken);
+                    }
+                }
+
+                if (libraryTarget is not null &&
+                    libraryTarget.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) &&
+                    !classPath.Contains(libraryTarget, StringComparer.OrdinalIgnoreCase))
+                    classPath.Add(libraryTarget);
 
                 var nativeKey = GetNativeKey(library);
                 if (nativeKey is null)

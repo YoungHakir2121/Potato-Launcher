@@ -57,11 +57,16 @@ jobs:
         shell: pwsh
         run: ./scripts/Test-LauncherCore.ps1
 
+      - name: Restore .NET solution
+        shell: pwsh
+        run: dotnet restore PotatoLauncher.sln
+
       - name: Build Release
         shell: pwsh
         run: msbuild PotatoLauncher.sln /m /t:Build /p:Configuration=Release '/p:Platform=Any CPU' /verbosity:minimal
 
       - name: Prepare portable package
+        if: github.event_name != 'pull_request'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -74,6 +79,7 @@ jobs:
           Compress-Archive -Path 'Portable/*' -DestinationPath 'PotatoLauncher-0.61.0-Portable.zip' -Force
 
       - name: Prepare installer payload
+        if: github.event_name != 'pull_request'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -84,6 +90,7 @@ jobs:
           if (Test-Path 'InstallerPayload/portable.flag') { Remove-Item 'InstallerPayload/portable.flag' -Force }
 
       - name: Build installer
+        if: github.event_name != 'pull_request'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -99,12 +106,14 @@ jobs:
           if (!(Test-Path 'Installer/PotatoLauncher-Setup-0.61.0.exe')) { throw 'Installer EXE was not created.' }
 
       - name: Generate SHA-256 checksums
+        if: github.event_name != 'pull_request'
         shell: pwsh
         run: |
           $files = @('PotatoLauncher/bin/Release/PotatoLauncher.exe', 'PotatoLauncher-0.61.0-Portable.zip', 'Installer/PotatoLauncher-Setup-0.61.0.exe')
           Get-FileHash $files -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $([IO.Path]::GetFileName($_.Path))" } | Set-Content SHA256SUMS.txt
 
       - name: Upload build artifacts
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: PotatoLauncher-0.61.0-Windows

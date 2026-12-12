@@ -134,6 +134,99 @@ public sealed class MinecraftInstallServiceTests
         }
     }
 
+    [Fact]
+    public async Task InstallAsync_ResolvesFabricMavenLibraryFromRepositoryRoot()
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var clientBytes = Encoding.UTF8.GetBytes("vanilla-client");
+            var fabricBytes = Encoding.UTF8.GetBytes("fabric-loader-library");
+            var clientSha1 = Convert.ToHexString(SHA1.HashData(clientBytes)).ToLowerInvariant();
+            var baseMetadata = JsonSerializer.Serialize(new
+            {
+                id = "1.20.1",
+                type = "release",
+                mainClass = "net.minecraft.client.main.Main",
+                downloads = new
+                {
+                    client = new
+                    {
+                        url = "https://cdn.test/client.jar",
+                        sha1 = clientSha1,
+                        size = clientBytes.Length
+                    }
+                }
+            });
+            var fabricMetadata = JsonSerializer.Serialize(new
+            {
+                id = "fabric-loader-0.16.9-1.20.1",
+                inheritsFrom = "1.20.1",
+                type = "release",
+                mainClass = "net.fabricmc.loader.impl.launch.knot.KnotClient",
+                libraries = new[]
+                {
+                    new
+                    {
+                        name = "net.fabricmc:fabric-loader:0.16.9",
+                        url = "https://maven.fabricmc.net/"
+                    }
+                }
+            });
+
+            using var http = new HttpClient(new FakeHandler(request =>
+            {
+                var uri = request.RequestUri!.AbsoluteUri;
+                if (uri == "https://meta.test/1.20.1.json")
+                    return Response(Encoding.UTF8.GetBytes(baseMetadata), request);
+                if (uri == "https://cdn.test/client.jar")
+                    return Response(clientBytes, request);
+                if (uri == "https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.16.9/fabric-loader-0.16.9.jar")
+                    return Response(fabricBytes, request);
+                return new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = request };
+            }));
+
+            var baseVersion = new VersionEntry(
+                "1.20.1", "Minecraft 1.20.1", VersionKind.Release, "release", VersionSource.Mojang,
+                new Uri("https://meta.test/1.20.1.json"), null, DateTimeOffset.UtcNow,
+                DateTimeOffset.UtcNow, 1, false, true, null);
+            var snapshot = new VersionCatalogSnapshot(
+                new[] { baseVersion }, "1.20.1", null, DateTimeOffset.UtcNow,
+                DateTimeOffset.UtcNow, null);
+
+            var gameRoot = Path.Combine(root, "instance", "game");
+            var loaderId = "fabric-loader-0.16.9-1.20.1";
+            var loaderDirectory = Path.Combine(gameRoot, "versions", loaderId);
+            Directory.CreateDirectory(loaderDirectory);
+            await File.WriteAllTextAsync(
+                Path.Combine(loaderDirectory, loaderId + ".json"), fabricMetadata);
+
+            var java = Path.Combine(root, "java.exe");
+            await File.WriteAllTextAsync(java, "test executable");
+            var account = new OfflineAccount(
+                Guid.NewGuid(), "Steve", "5627dd98-e6be-3c21-b8a8-e92344183641",
+                DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+            var loaderVersion = new VersionEntry(
+                loaderId, "Fabric 0.16.9", VersionKind.Local, "fabric", VersionSource.Mojang,
+                new Uri("https://meta.fabricmc.net/v2/versions/loader/1.20.1/0.16.9/profile/json"),
+                null, null, null, null, true, true, null);
+
+            var installer = new MinecraftInstallService(http, new FakeCatalogStore(snapshot), gameRoot);
+            var result = await installer.InstallAsync(loaderVersion, account, java);
+
+            var installedFabric = Path.Combine(
+                gameRoot, "libraries", "net", "fabricmc", "fabric-loader", "0.16.9",
+                "fabric-loader-0.16.9.jar");
+            Assert.True(File.Exists(installedFabric));
+            Assert.Contains(installedFabric, result.ClassPath, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal("net.fabricmc.loader.impl.launch.knot.KnotClient", result.MainClass);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
     private static HttpResponseMessage Response(byte[] data, HttpRequestMessage request) =>
         new(HttpStatusCode.OK)
         {
@@ -153,6 +246,15 @@ public sealed class MinecraftInstallServiceTests
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(respond(request));
+    }
+
+    private sealed class FakeCatalogStore(VersionCatalogSnapshot snapshot) : IVersionCatalogStore
+    {
+        public Task<VersionCatalogSnapshot?> LoadAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<VersionCatalogSnapshot?>(snapshot);
+
+        public Task SaveAsync(VersionCatalogSnapshot value, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 
     private sealed class FakeStore : IVersionCatalogStore

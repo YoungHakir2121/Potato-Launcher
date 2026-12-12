@@ -1,3 +1,4 @@
+using System.IO;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -10,6 +11,7 @@ using PotatoLauncher.Core.Models;
 using PotatoLauncher.Core.Services;
 using PotatoLauncher.LauncherEngine.Install;
 using PotatoLauncher.LauncherEngine.Launch;
+using PotatoLauncher.LauncherEngine.Loaders;
 
 namespace PotatoLauncher.App.ViewModels;
 
@@ -19,21 +21,31 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private readonly IAccountStore _accountStore;
     private readonly OfflineAccountService _accountService;
     private readonly MinecraftLaunchService _minecraftLauncher;
+    private readonly IInstanceStore _instanceStore;
+    private readonly string _instancesRoot;
+    private readonly MinecraftLoaderService _loaderService;
     private readonly string? _javaExecutable;
-    private Process? _gameProcess;
+    private readonly Dictionary<Guid, Process> _gameProcesses = [];
 
     private VersionEntry? _selectedVersion;
+    private GameInstance? _selectedInstance;
     private OfflineAccount? _selectedAccount;
     private string _playerName = "";
+    private string _instanceName = "";
+    private MinecraftLoaderKind _selectedLoader = MinecraftLoaderKind.Vanilla;
     private string _status = "Подготовка каталога версий…";
     private bool _isRefreshing;
     private bool _isLaunching;
 
     public ObservableCollection<VersionEntry> Versions { get; } = [];
     public ObservableCollection<OfflineAccount> Accounts { get; } = [];
+    public ObservableCollection<GameInstance> Instances { get; } = [];
+    public IReadOnlyList<MinecraftLoaderKind> LoaderOptions { get; } =
+        Enum.GetValues<MinecraftLoaderKind>();
 
     public ICommand RefreshCommand { get; }
     public ICommand CreateAccountCommand { get; }
+    public ICommand CreateInstanceCommand { get; }
     public ICommand LaunchCommand { get; }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -42,6 +54,22 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         get => _selectedVersion;
         set => SetField(ref _selectedVersion, value);
+    }
+
+    public GameInstance? SelectedInstance
+    {
+        get => _selectedInstance;
+        set
+        {
+            if (!SetField(ref _selectedInstance, value) || value is null)
+                return;
+
+            var matchingVersion = Versions.FirstOrDefault(x =>
+                x.Source == VersionSource.Mojang &&
+                string.Equals(x.Id, value.MinecraftVersionId, StringComparison.OrdinalIgnoreCase));
+            if (matchingVersion is not null)
+                SelectedVersion = matchingVersion;
+        }
     }
 
     public OfflineAccount? SelectedAccount
@@ -54,6 +82,18 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         get => _playerName;
         set => SetField(ref _playerName, value);
+    }
+
+    public string InstanceName
+    {
+        get => _instanceName;
+        set => SetField(ref _instanceName, value);
+    }
+
+    public MinecraftLoaderKind SelectedLoader
+    {
+        get => _selectedLoader;
+        set => SetField(ref _selectedLoader, value);
     }
 
     public string Status
@@ -83,15 +123,23 @@ public sealed class MainViewModel : INotifyPropertyChanged
         IAccountStore accountStore,
         OfflineAccountService accountService,
         MinecraftLaunchService minecraftLauncher,
-        string? javaExecutable)
+        string? javaExecutable,
+        IInstanceStore instanceStore,
+        string instancesRoot,
+        MinecraftLoaderService loaderService)
     {
         _catalog = catalog;
         _accountStore = accountStore;
         _accountService = accountService;
         _minecraftLauncher = minecraftLauncher;
         _javaExecutable = javaExecutable;
+        _instanceStore = instanceStore;
+        _instancesRoot = Path.GetFullPath(instancesRoot);
+        _loaderService = loaderService;
+
         RefreshCommand = new AsyncCommand(() => RefreshCatalogAsync(), () => !IsRefreshing && !IsLaunching);
         CreateAccountCommand = new RelayCommand(CreateAccount);
+        CreateInstanceCommand = new AsyncCommand(CreateInstanceAsync, () => !IsLaunching && !IsRefreshing);
         LaunchCommand = new AsyncCommand(LaunchSelectedAsync, () => !IsLaunching && !IsRefreshing);
     }
 
@@ -103,13 +151,19 @@ public sealed class MainViewModel : INotifyPropertyChanged
         var accounts = await _accountStore.LoadAsync(cancellationToken);
         foreach (var account in accounts)
             Accounts.Add(account);
-
         SelectedAccount = Accounts.FirstOrDefault();
+
+        var instances = await _instanceStore.LoadAsync(cancellationToken);
+        foreach (var instance in instances)
+            Instances.Add(instance);
+        SelectedInstance = Instances.FirstOrDefault();
+
         Status = snapshot.Entries.Count == 0
             ? "Локальный каталог пока пуст. Выполняется запрос к Mojang…"
             : "Показан сохранённый каталог. Проверяем обновления Mojang…";
 
         await RefreshCatalogAsync(cancellationToken);
+        await EnsureDefaultInstanceAsync(cancellationToken);
     }
 
     private async Task RefreshCatalogAsync(CancellationToken cancellationToken = default)
@@ -137,13 +191,116 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
     }
 
-    private async Task LaunchSelectedAsync()
+    private async Task EnsureDefaultInstanceAsync(CancellationToken cancellationToken)
     {
-        if (SelectedVersion is null)
+        if (Instances.Count > 0)
+            return;
+
+        var version = Versions.FirstOrDefault(x =>
+            x.Source == VersionSource.Mojang && x.IsInstallable &&
+            x.Kind == VersionKind.Release)
+            ?? Versions.FirstOrDefault(x => x.Source == VersionSource.Mojang && x.IsInstallable);
+
+        if (version is null)
         {
-            Status = "Сначала выбери версию Minecraft.";
+            Status = "Каталог загружен. Выбери доступную версию и создай первый экземпляр.";
             return;
         }
+
+        var instance = new GameInstance(
+            Guid.NewGuid(),
+            "Minecraft",
+            version.Id,
+            MinecraftLoaderKind.Vanilla,
+            null,
+            DateTimeOffset.UtcNow);
+
+        await _instanceStore.SaveAsync(instance, cancellationToken);
+        Instances.Add(instance);
+        SelectedInstance = instance;
+        Status = $"Создан отдельный экземпляр Minecraft для версии {version.Id}.";
+    }
+
+    private async Task CreateInstanceAsync()
+    {
+        if (SelectedVersion is null ||
+            SelectedVersion.Source != VersionSource.Mojang ||
+            !SelectedVersion.IsInstallable)
+        {
+            Status = "Для нового экземпляра выбери устанавливаемую версию из каталога Mojang.";
+            return;
+        }
+
+        var name = InstanceName.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+            name = $"Minecraft {SelectedVersion.Id}";
+        if (name.Length > 48 || name.Any(char.IsControl))
+        {
+            Status = "Имя экземпляра должно содержать не более 48 символов.";
+            return;
+        }
+        if (Instances.Any(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            Status = "Экземпляр с таким именем уже существует.";
+            return;
+        }
+
+        IsLaunching = true;
+        try
+        {
+            string? loaderVersion = null;
+            if (SelectedLoader != MinecraftLoaderKind.Vanilla)
+            {
+                Status = $"Поиск стабильной версии {SelectedLoader} для Minecraft {SelectedVersion.Id}…";
+                loaderVersion = await _loaderService.GetLatestVersionAsync(
+                    SelectedLoader, SelectedVersion.Id);
+            }
+
+            var instance = new GameInstance(
+                Guid.NewGuid(),
+                name,
+                SelectedVersion.Id,
+                SelectedLoader,
+                loaderVersion,
+                DateTimeOffset.UtcNow);
+
+            await _instanceStore.SaveAsync(instance);
+            Instances.Add(instance);
+            SelectedInstance = instance;
+            InstanceName = "";
+            Status = SelectedLoader == MinecraftLoaderKind.Vanilla
+                ? $"Создан изолированный Vanilla-экземпляр «{name}»."
+                : $"Создан изолированный экземпляр «{name}» с {SelectedLoader} {loaderVersion}.";
+        }
+        catch (Exception ex)
+        {
+            Status = "Не удалось создать экземпляр: " + ex.Message;
+        }
+        finally
+        {
+            IsLaunching = false;
+        }
+    }
+
+    private async Task LaunchSelectedAsync()
+    {
+        var instance = SelectedInstance;
+        if (instance is null)
+        {
+            Status = "Сначала создай или выбери экземпляр.";
+            return;
+        }
+
+        var baseVersion = Versions.FirstOrDefault(x =>
+            x.Source == VersionSource.Mojang &&
+            string.Equals(x.Id, instance.MinecraftVersionId, StringComparison.OrdinalIgnoreCase) &&
+            x.IsInstallable);
+        if (baseVersion is null)
+        {
+            Status = $"Версия Minecraft {instance.MinecraftVersionId} экземпляра отсутствует в каталоге или недоступна для установки.";
+            return;
+        }
+
         if (SelectedAccount is null)
         {
             Status = "Создай или выбери офлайн-профиль игрока.";
@@ -157,15 +314,20 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
         try
         {
-            if (_gameProcess is { HasExited: false })
+            if (_gameProcesses.TryGetValue(instance.Id, out var existing))
             {
-                Status = "Minecraft уже запущен. Закрой игру перед повторным запуском.";
-                return;
+                if (!existing.HasExited)
+                {
+                    Status = $"Экземпляр «{instance.Name}» уже запущен.";
+                    return;
+                }
+                _gameProcesses.Remove(instance.Id);
+                existing.Dispose();
             }
         }
         catch (InvalidOperationException)
         {
-            _gameProcess = null;
+            _gameProcesses.Remove(instance.Id);
         }
 
         IsLaunching = true;
@@ -178,25 +340,32 @@ public sealed class MainViewModel : INotifyPropertyChanged
                     : item.Message;
             });
 
+            var gameDirectory = Path.Combine(_instancesRoot, instance.Id.ToString("N"), "game");
             var process = await _minecraftLauncher.InstallAndLaunchAsync(
-                SelectedVersion,
+                baseVersion,
+                instance,
+                gameDirectory,
                 SelectedAccount,
                 _javaExecutable,
                 2048,
                 progress);
 
-            _gameProcess = process;
+            _gameProcesses[instance.Id] = process;
             process.EnableRaisingEvents = true;
             process.Exited += (_, _) =>
             {
                 Application.Current.Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    Status = $"Minecraft {SelectedVersion?.Id ?? ""} завершился (код {SafeExitCode(process)}).";
-                    _gameProcess = null;
+                    Status = $"Экземпляр «{instance.Name}» завершился (код {SafeExitCode(process)}).";
+                    _gameProcesses.Remove(instance.Id);
+                    process.Dispose();
                 }));
             };
 
-            Status = $"Minecraft {SelectedVersion.Id} запущен от имени {SelectedAccount.Name}.";
+            var loaderLabel = instance.Loader == MinecraftLoaderKind.Vanilla
+                ? "Vanilla"
+                : $"{instance.Loader} {instance.LoaderVersion}";
+            Status = $"Экземпляр «{instance.Name}» ({loaderLabel}) запущен от имени {SelectedAccount.Name}.";
         }
         catch (Exception ex)
         {
@@ -224,11 +393,20 @@ public sealed class MainViewModel : INotifyPropertyChanged
         foreach (var version in snapshot.Entries)
             Versions.Add(version);
 
-        SelectedVersion = selectedKey is null
-            ? Versions.FirstOrDefault(x => x.Id == snapshot.LatestReleaseId && x.Source == VersionSource.Mojang)
-              ?? Versions.FirstOrDefault()
-            : Versions.FirstOrDefault(x => x.Source == selectedKey.Value.Source && x.Id == selectedKey.Value.Id)
-              ?? Versions.FirstOrDefault();
+        if (SelectedInstance is not null)
+        {
+            SelectedVersion = Versions.FirstOrDefault(x =>
+                x.Source == VersionSource.Mojang &&
+                string.Equals(x.Id, SelectedInstance.MinecraftVersionId, StringComparison.OrdinalIgnoreCase));
+        }
+        else
+        {
+            SelectedVersion = selectedKey is null
+                ? Versions.FirstOrDefault(x => x.Id == snapshot.LatestReleaseId && x.Source == VersionSource.Mojang)
+                  ?? Versions.FirstOrDefault()
+                : Versions.FirstOrDefault(x => x.Source == selectedKey.Value.Source && x.Id == selectedKey.Value.Id)
+                  ?? Versions.FirstOrDefault();
+        }
     }
 
     private async void CreateAccount()
