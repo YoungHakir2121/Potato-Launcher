@@ -29,7 +29,7 @@ namespace PotatoLauncher.Services
             var chain = LoadChain(versionsRoot, versionId);
             var top = chain[0];
             var baseMeta = chain[chain.Count - 1];
-            var javaVersion = Obj(baseMeta, "javaVersion");
+            var javaVersion = FindJavaVersionMetadata(chain);
             int requiredJava;
             if (int.TryParse(Get(javaVersion, "majorVersion"), out requiredJava))
             {
@@ -114,18 +114,23 @@ namespace PotatoLauncher.Services
             };
             var jvm = new List<string>();
             var game = new List<string>();
-            var argsObj = Obj(top, "arguments");
-            if (argsObj != null)
+            // Build arguments from the inherited base profile first, then append loader-specific
+            // arguments from each child profile. Fabric/Forge overlays often contain only JVM
+            // additions and rely on the base version for the actual game arguments.
+            foreach (var meta in chain.AsEnumerable().Reverse())
             {
-                AddArguments(jvm, List(argsObj, "jvm"), values, true);
-                AddArguments(game, List(argsObj, "game"), values, false);
-            }
-            else
-            {
-                // Some loader profiles inherit the old minecraftArguments format.
-                string old = Get(top, "minecraftArguments");
-                if (string.IsNullOrEmpty(old)) old = Get(baseMeta, "minecraftArguments");
-                if (!string.IsNullOrEmpty(old)) game.AddRange(SplitLegacy(old).Select(x => Expand(x, values)));
+                var argsObj = Obj(meta, "arguments");
+                if (argsObj != null)
+                {
+                    AddArguments(jvm, List(argsObj, "jvm"), values, true);
+                    AddArguments(game, List(argsObj, "game"), values, false);
+                }
+                else if (game.Count == 0)
+                {
+                    string legacyArguments = Get(meta, "minecraftArguments");
+                    if (!string.IsNullOrEmpty(legacyArguments))
+                        game.AddRange(SplitLegacy(legacyArguments).Select(x => Expand(x, values)));
+                }
             }
             if (!jvm.Any(x => x.StartsWith("-Djava.library.path=", StringComparison.OrdinalIgnoreCase)))
                 jvm.Add("-Djava.library.path=" + nativesRoot);
@@ -147,9 +152,19 @@ namespace PotatoLauncher.Services
         public static int GetRequiredJavaMajor(string gameRoot, string versionId)
         {
             var chain = LoadChain(Path.Combine(gameRoot, "versions"), versionId);
-            var java = Obj(chain[chain.Count - 1], "javaVersion");
+            var java = FindJavaVersionMetadata(chain);
             int major;
             return int.TryParse(Get(java, "majorVersion"), out major) ? major : 8;
+        }
+
+        private static Dictionary<string, object> FindJavaVersionMetadata(List<Dictionary<string, object>> chain)
+        {
+            foreach (var meta in chain)
+            {
+                var java = Obj(meta, "javaVersion");
+                if (java != null) return java;
+            }
+            return null;
         }
 
         private static List<Dictionary<string, object>> LoadChain(string root, string id)
