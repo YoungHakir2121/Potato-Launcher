@@ -1,0 +1,255 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Web.Script.Serialization;
+
+namespace PotatoLauncher.Services
+{
+    public sealed class InstallResult
+    {
+        public string VersionId { get; set; }
+        public string VersionDirectory { get; set; }
+        public string Message { get; set; }
+    }
+
+    public static class LegacyInstallerService
+    {
+        private const string ManifestUrl = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
+        private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+
+        public static InstallResult Install(string gameRoot, string versionId, Action<string> report)
+        {
+            if (string.IsNullOrWhiteSpace(gameRoot)) throw new ArgumentException("Не указана папка игры.");
+            Directory.CreateDirectory(gameRoot);
+            string versionsRoot = Path.Combine(gameRoot, "versions");
+            string versionDir = Path.Combine(versionsRoot, versionId);
+            Directory.CreateDirectory(versionDir);
+            report("Получение официального списка версий…");
+            var manifest = GetJson(ManifestUrl);
+            var versions = GetList(manifest, "versions");
+            var entry = versions.FirstOrDefault(v => GetString(v, "id") == versionId);
+            if (entry == null) throw new InvalidOperationException("Версия " + versionId + " отсутствует в официальном историческом каталоге Mojang.");
+
+            string jsonUrl = GetString(entry, "url");
+            string jsonPath = Path.Combine(versionDir, versionId + ".json");
+            Download(jsonUrl, jsonPath, GetString(entry, "sha1"), report, "Загрузка метаданных…");
+            var meta = ReadJson(jsonPath);
+            string clientPath = Path.Combine(versionDir, versionId + ".jar");
+            var downloads = GetObject(meta, "downloads");
+            var client = GetObject(downloads, "client");
+            if (client == null) client = GetObject(GetObject(GetObject(meta, "mainJar"), "downloads"), "artifact");
+            if (client == null) throw new InvalidOperationException("В метаданных версии нет клиентского JAR. Эта историческая сборка не поддерживается автоматической установкой.");
+            Download(GetString(client, "url"), clientPath, GetString(client, "sha1"), report, "Загрузка Minecraft " + versionId + "…");
+
+            string librariesRoot = Path.Combine(gameRoot, "libraries");
+            string nativesRoot = Path.Combine(gameRoot, "versions", versionId, "natives");
+            Directory.CreateDirectory(librariesRoot);
+            Directory.CreateDirectory(nativesRoot);
+            var classpath = new List<string> { clientPath };
+            string osName = "windows";
+            string arch = Environment.Is64BitOperatingSystem ? "64" : "32";
+            foreach (var library in GetList(meta, "libraries"))
+            {
+                if (!AllowedByRules(library)) continue;
+                string artifactPath = null;
+                var downloadsObj = GetObject(library, "downloads");
+                var artifact = GetObject(downloadsObj, "artifact");
+                if (artifact != null)
+                {
+                    string relative = GetString(artifact, "path");
+                    artifactPath = Path.Combine(librariesRoot, relative.Replace('/', Path.DirectorySeparatorChar));
+                    Download(GetString(artifact, "url"), artifactPath, GetString(artifact, "sha1"), report, "Библиотека: " + Path.GetFileName(artifactPath));
+                    classpath.Add(artifactPath);
+                }
+
+                var natives = GetObject(library, "natives");
+                string nativeKey = natives == null ? null : GetString(natives, "windows");
+                if (!string.IsNullOrEmpty(nativeKey))
+                {
+                    var classifiers = GetObject(downloadsObj, "classifiers");
+                    string classifierName = nativeKey.Replace("${arch}", arch);
+                    var native = GetObject(classifiers, classifierName);
+                    if (native != null)
+                    {
+                        string nativePath = Path.Combine(librariesRoot, GetString(native, "path").Replace('/', Path.DirectorySeparatorChar));
+                        Download(GetString(native, "url"), nativePath, GetString(native, "sha1"), report, "Нативная библиотека…");
+                        ExtractNatives(nativePath, nativesRoot);
+                    }
+                }
+            }
+
+            string assetIndexId = GetString(GetObject(meta, "assetIndex"), "id");
+            string assetsRoot = Path.Combine(gameRoot, "assets");
+            if (!string.IsNullOrEmpty(assetIndexId))
+            {
+                var assetIndex = GetObject(meta, "assetIndex");
+                string indexPath = Path.Combine(assetsRoot, "indexes", assetIndexId + ".json");
+                Download(GetString(assetIndex, "url"), indexPath, GetString(assetIndex, "sha1"), report, "Загрузка индекса ресурсов…");
+                var index = ReadJson(indexPath);
+                var objects = GetObject(index, "objects");
+                if (objects != null)
+                {
+                    foreach (var pair in objects)
+                    {
+                        var item = pair.Value as Dictionary<string, object>;
+                        if (item == null) continue;
+                        string hash = GetString(item, "hash");
+                        if (hash.Length < 2) continue;
+                        string objectPath = Path.Combine(assetsRoot, "objects", hash.Substring(0, 2), hash);
+                        if (!File.Exists(objectPath))
+                            Download("https://resources.download.minecraft.net/" + hash.Substring(0, 2) + "/" + hash, objectPath, hash, report, "Ресурс: " + pair.Key);
+                    }
+                }
+            }
+
+            File.WriteAllText(Path.Combine(versionDir, "potato-install.json"), "{\"installed\":true,\"version\":\"" + versionId + "\"}", Encoding.UTF8);
+            return new InstallResult { VersionId = versionId, VersionDirectory = versionDir, Message = "Клиент и доступные зависимости установлены." };
+        }
+
+        public static Process Launch(string gameRoot, string versionId, string javaPath, string username, string uuid, int memoryMb)
+        {
+            if (string.IsNullOrWhiteSpace(javaPath) || !File.Exists(javaPath)) throw new FileNotFoundException("Не найдена Java. Нажми «Найти Java».", javaPath);
+            string versionDir = Path.Combine(gameRoot, "versions", versionId);
+            string jsonPath = Path.Combine(versionDir, versionId + ".json");
+            string jarPath = Path.Combine(versionDir, versionId + ".jar");
+            if (!File.Exists(jsonPath) || !File.Exists(jarPath)) throw new InvalidOperationException("Сначала установи выбранную версию.");
+            var meta = ReadJson(jsonPath);
+            var cp = new List<string> { jarPath };
+            foreach (var lib in GetList(meta, "libraries"))
+            {
+                if (!AllowedByRules(lib)) continue;
+                var artifact = GetObject(GetObject(lib, "downloads"), "artifact");
+                if (artifact == null) continue;
+                string p = Path.Combine(gameRoot, "libraries", GetString(artifact, "path").Replace('/', Path.DirectorySeparatorChar));
+                if (File.Exists(p)) cp.Add(p);
+            }
+            string nativesDir = Path.Combine(versionDir, "natives");
+            string mainClass = GetString(meta, "mainClass");
+            if (string.IsNullOrEmpty(mainClass)) throw new InvalidOperationException("В метаданных отсутствует mainClass.");
+
+            var args = new StringBuilder();
+            args.Append("-Xms256M -Xmx").Append(Math.Max(512, Math.Min(memoryMb, 1536))).Append("M ");
+            args.Append("-Djava.library.path=").Append(Quote(nativesDir)).Append(' ');
+            args.Append("-cp ").Append(Quote(string.Join(Path.PathSeparator.ToString(), cp))).Append(' ');
+            args.Append(Quote(mainClass));
+            string gameArgs = GetString(meta, "minecraftArguments");
+            if (string.IsNullOrWhiteSpace(gameArgs) && GetObject(meta, "arguments") != null)
+                throw new NotSupportedException("Эта версия использует современный формат аргументов Minecraft. Поддержка запуска таких версий и модлоадеров будет добавлена отдельно; импорт сборки уже выполнен.");
+            if (!string.IsNullOrWhiteSpace(gameArgs))
+            {
+                string token = "0";
+                string expanded = gameArgs.Replace("${auth_player_name}", username)
+                    .Replace("${auth_uuid}", uuid).Replace("${auth_access_token}", token).Replace("${auth_session}", token)
+                    .Replace("${user_type}", "legacy").Replace("${version_name}", versionId)
+                    .Replace("${game_directory}", Quote(gameRoot)).Replace("${assets_root}", Quote(Path.Combine(gameRoot, "assets")))
+                    .Replace("${assets_index_name}", GetString(GetObject(meta, "assetIndex"), "id"))
+                    .Replace("${game_assets}", Quote(Path.Combine(gameRoot, "assets")));
+                args.Append(' ').Append(expanded);
+            }
+            else
+            {
+                args.Append(" --username ").Append(Quote(username))
+                    .Append(" --version ").Append(Quote(versionId))
+                    .Append(" --gameDir ").Append(Quote(gameRoot))
+                    .Append(" --assetsDir ").Append(Quote(Path.Combine(gameRoot, "assets")))
+                    .Append(" --uuid ").Append(Quote(uuid)).Append(" --accessToken 0 --userType legacy");
+                string assetIndex = GetString(GetObject(meta, "assetIndex"), "id");
+                if (!string.IsNullOrEmpty(assetIndex)) args.Append(" --assetIndex ").Append(Quote(assetIndex));
+            }
+            var start = new ProcessStartInfo
+            {
+                FileName = javaPath,
+                Arguments = args.ToString(),
+                WorkingDirectory = gameRoot,
+                UseShellExecute = false,
+                CreateNoWindow = false
+            };
+            return Process.Start(start);
+        }
+
+        private static bool AllowedByRules(Dictionary<string, object> lib)
+        {
+            var rules = GetList(lib, "rules");
+            if (rules.Count == 0) return true;
+            bool allowed = false;
+            foreach (var rule in rules)
+            {
+                var os = GetObject(rule, "os");
+                string name = GetString(os, "name");
+                if (string.IsNullOrEmpty(name) || name == "windows")
+                    allowed = GetString(rule, "action") == "allow";
+            }
+            return allowed;
+        }
+
+        private static void ExtractNatives(string zipPath, string destination)
+        {
+            using (var archive = ZipFile.OpenRead(zipPath))
+            {
+                foreach (var entry in archive.Entries)
+                {
+                    if (entry.FullName.StartsWith("META-INF/", StringComparison.OrdinalIgnoreCase) || entry.FullName.EndsWith("/")) continue;
+                    string name = Path.GetFileName(entry.FullName);
+                    if (string.IsNullOrEmpty(name)) continue;
+                    string target = Path.Combine(destination, name);
+                    entry.ExtractToFile(target, true);
+                }
+            }
+        }
+
+        private static void Download(string url, string path, string sha1, Action<string> report, string message)
+        {
+            if (string.IsNullOrWhiteSpace(url)) throw new InvalidOperationException("В метаданных отсутствует URL загрузки.");
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            if (File.Exists(path) && !string.IsNullOrEmpty(sha1) && Hash(path).Equals(sha1, StringComparison.OrdinalIgnoreCase)) return;
+            report(message);
+            using (var client = new WebClient())
+            {
+                client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.6.0";
+                client.DownloadFile(url, path);
+            }
+            if (!string.IsNullOrEmpty(sha1) && !Hash(path).Equals(sha1, StringComparison.OrdinalIgnoreCase))
+            {
+                try { File.Delete(path); } catch { }
+                throw new InvalidDataException("Проверка SHA-1 не пройдена: " + Path.GetFileName(path));
+            }
+        }
+
+        private static string Hash(string path)
+        {
+            using (var sha = SHA1.Create())
+            using (var stream = File.OpenRead(path))
+                return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+        }
+        private static Dictionary<string, object> GetJson(string url)
+        {
+            using (var client = new WebClient())
+            {
+                client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.6.0";
+                return Json.Deserialize<Dictionary<string, object>>(client.DownloadString(url));
+            }
+        }
+        private static Dictionary<string, object> ReadJson(string path) { return Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(path)); }
+        private static Dictionary<string, object> GetObject(Dictionary<string, object> d, string key) { object v; return d != null && d.TryGetValue(key, out v) ? v as Dictionary<string, object> : null; }
+        private static List<Dictionary<string, object>> GetList(Dictionary<string, object> d, string key)
+        {
+            object value; var result = new List<Dictionary<string, object>>();
+            if (d == null || !d.TryGetValue(key, out value)) return result;
+            var list = value as System.Collections.ArrayList;
+            if (list == null) return result;
+            foreach (var item in list) { var obj = item as Dictionary<string, object>; if (obj != null) result.Add(obj); }
+            return result;
+        }
+        private static string GetString(Dictionary<string, object> d, string key)
+        {
+            object value; return d != null && d.TryGetValue(key, out value) && value != null ? Convert.ToString(value) : "";
+        }
+        private static string Quote(string value) { return "\"" + (value ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""; }
+    }
+}

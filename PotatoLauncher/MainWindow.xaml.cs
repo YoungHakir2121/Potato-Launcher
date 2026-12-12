@@ -1,0 +1,481 @@
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Threading.Tasks;
+using System.IO;
+using System.Collections.Generic;
+using System.Web.Script.Serialization;
+using Microsoft.Win32;
+using PotatoLauncher.Models;
+using PotatoLauncher.Services;
+
+namespace PotatoLauncher
+{
+    public partial class MainWindow : Window
+    {
+        private LauncherSettings _settings;
+        private string _javaPath = "";
+
+        public MainWindow()
+        {
+            InitializeComponent();
+            _settings = SettingsService.Load();
+            PlayerNameBox.Text = _settings.PlayerName;
+            _javaPath = GetSavedJavaPath(_settings.PreferredJavaMajor);
+            if (string.IsNullOrWhiteSpace(_javaPath) || !File.Exists(_javaPath))
+                _javaPath = string.IsNullOrWhiteSpace(_settings.JavaPath) ? JavaService.FindJava() : _settings.JavaPath;
+            GameDirectoryBox.Text = string.IsNullOrWhiteSpace(_settings.GameDirectory)
+                ? AppPaths.GameDirectory
+                : _settings.GameDirectory;
+            SelectComboByTag(VersionBox, string.IsNullOrWhiteSpace(_settings.SelectedVersion) ? "b1.7.3" : _settings.SelectedVersion);
+            SelectComboByTag(GraphicsProfileBox, string.IsNullOrWhiteSpace(_settings.GraphicsProfile) ? "max" : _settings.GraphicsProfile);
+            SelectComboByTag(JavaMajorBox, (_settings.PreferredJavaMajor == 17 || _settings.PreferredJavaMajor == 21 ? _settings.PreferredJavaMajor : 8).ToString());
+            foreach (ComboBoxItem item in MemoryBox.Items)
+                if (Convert.ToInt32(item.Tag) == _settings.MemoryMb) MemoryBox.SelectedItem = item;
+            if (MemoryBox.SelectedItem == null) SelectComboByTag(MemoryBox, "768");
+            HardwareStatus.Text = "Intel Celeron N2840 • Intel HD Graphics (Bay Trail) • 4 ГБ RAM • Windows 10";
+            StatusText.Text = AppPaths.IsPortable ? "Портативный режим: данные хранятся рядом с лаунчером." : "Обычный режим: данные хранятся в профиле Windows (портативная папка недоступна).";
+            JavaHint.Text = JavaService.GetArchitectureHint() + " Для Beta 1.7.3 начни с Java 8.";
+
+            if (!string.IsNullOrWhiteSpace(_settings.OfflineUuid))
+                OfflineUuidText.Text = "UUID: " + _settings.OfflineUuid;
+            RefreshInstances();
+            UpdateJavaStatus();
+        }
+
+        private string GetSavedJavaPath(int major)
+        {
+            if (major == 8) return _settings.Java8Path ?? "";
+            if (major == 17) return _settings.Java17Path ?? "";
+            if (major == 21) return _settings.Java21Path ?? "";
+            return "";
+        }
+
+        private string InstancesRoot { get { return Path.Combine(AppPaths.Root, "instances"); } }
+
+        private void RefreshInstances()
+        {
+            if (InstanceBox == null) return;
+            string selected = _settings.SelectedInstance ?? "";
+            InstanceBox.Items.Clear();
+            InstanceBox.Items.Add(new ComboBoxItem { Content = "Обычная игра (без сборки)", Tag = "" });
+            if (Directory.Exists(InstancesRoot))
+            {
+                foreach (string dir in Directory.GetDirectories(InstancesRoot))
+                {
+                    string info = Path.Combine(dir, "potato-instance.json");
+                    if (!File.Exists(info)) continue;
+                    try
+                    {
+                        var data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(info));
+                        object n; object v;
+                        string name = data.TryGetValue("name", out n) ? Convert.ToString(n) : Path.GetFileName(dir);
+                        string version = data.TryGetValue("minecraftVersion", out v) ? Convert.ToString(v) : "?";
+                        InstanceBox.Items.Add(new ComboBoxItem { Content = name + " • MC " + version, Tag = Path.GetFileName(dir) });
+                    }
+                    catch { }
+                }
+            }
+            foreach (ComboBoxItem item in InstanceBox.Items)
+                if (string.Equals(Convert.ToString(item.Tag), selected, StringComparison.OrdinalIgnoreCase)) { InstanceBox.SelectedItem = item; break; }
+            if (InstanceBox.SelectedItem == null) InstanceBox.SelectedIndex = 0;
+        }
+
+        private string SelectedGameRoot()
+        {
+            var item = InstanceBox.SelectedItem as ComboBoxItem;
+            string instance = item == null ? "" : Convert.ToString(item.Tag);
+            if (!string.IsNullOrWhiteSpace(instance)) return Path.Combine(InstancesRoot, instance);
+            return GameDirectoryBox.Text;
+        }
+
+        private string SelectedInstanceVersion()
+        {
+            var item = InstanceBox.SelectedItem as ComboBoxItem;
+            string instance = item == null ? "" : Convert.ToString(item.Tag);
+            if (string.IsNullOrWhiteSpace(instance)) return SelectedVersionId();
+            string info = Path.Combine(InstancesRoot, instance, "potato-instance.json");
+            var data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(info));
+            object version;
+            return data.TryGetValue("minecraftVersion", out version) ? Convert.ToString(version) : SelectedVersionId();
+        }
+
+        private void InstanceBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_settings == null || InstanceBox == null) return;
+            var item = InstanceBox.SelectedItem as ComboBoxItem;
+            _settings.SelectedInstance = item == null ? "" : Convert.ToString(item.Tag);
+            SettingsService.Save(_settings);
+        }
+
+        private async void ImportModpack_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new OpenFileDialog { Title = "Выбери архив сборки Minecraft", Filter = "Сборки Minecraft (*.mrpack;*.zip)|*.mrpack;*.zip|Все файлы (*.*)|*.*", CheckFileExists = true };
+            if (dialog.ShowDialog() != true) return;
+            string name = Path.GetFileNameWithoutExtension(dialog.FileName);
+            ImportModpackButtonBusy(true);
+            try
+            {
+                Directory.CreateDirectory(InstancesRoot);
+                ModpackImportResult result = await Task.Run(() => ModpackImportService.Import(dialog.FileName, InstancesRoot, name,
+                    message => Dispatcher.Invoke(() => StatusText.Text = message)));
+                _settings.SelectedInstance = Path.GetFileName(result.InstanceDirectory);
+                _settings.SelectedVersion = result.MinecraftVersion;
+                SettingsService.Save(_settings);
+                RefreshInstances();
+                StatusText.Text = result.Message;
+                MessageBox.Show(result.Message + "\n\nMinecraft: " + result.MinecraftVersion + "\nЗагрузчик: " + result.Loader +
+                    "\n\nТеперь нажми «Скачать / установить версию», чтобы установить базовый клиент в эту сборку.",
+                    "Сборка импортирована", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                StatusText.Text = "Ошибка импорта сборки: " + ex.Message;
+                MessageBox.Show(ex.Message, "Импорт сборки", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally { ImportModpackButtonBusy(false); }
+        }
+
+        private async void InstallLoader_Click(object sender, RoutedEventArgs e)
+        {
+            var item = InstanceBox.SelectedItem as ComboBoxItem;
+            string instance = item == null ? "" : Convert.ToString(item.Tag);
+            if (string.IsNullOrWhiteSpace(instance))
+            {
+                MessageBox.Show("Сначала импортируй и выбери сборку.", "Установка загрузчика", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(_javaPath) || !File.Exists(_javaPath))
+            {
+                MessageBox.Show("Сначала установи или выбери Java.", "Установка загрузчика", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            string instanceDir = Path.Combine(InstancesRoot, instance);
+            string infoPath = Path.Combine(instanceDir, "potato-instance.json");
+            InstallLoaderButton.IsEnabled = false;
+            try
+            {
+                var info = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(infoPath));
+                string mc = Convert.ToString(info["minecraftVersion"]);
+                string loader = info.ContainsKey("loader") ? Convert.ToString(info["loader"]) : "vanilla";
+                string loaderVersion = info.ContainsKey("loaderVersion") ? Convert.ToString(info["loaderVersion"]) : "";
+                string profileId;
+                if (string.Equals(loader, "fabric", StringComparison.OrdinalIgnoreCase))
+                {
+                    var result = await Task.Run(() => FabricInstallerService.InstallClient(_javaPath, instanceDir, mc, loaderVersion,
+                        message => Dispatcher.Invoke(() => StatusText.Text = message)));
+                    loaderVersion = result.LoaderVersion;
+                    profileId = result.VersionId;
+                }
+                else if (string.Equals(loader, "forge", StringComparison.OrdinalIgnoreCase) || loader.StartsWith("forge-", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (loader.StartsWith("forge-", StringComparison.OrdinalIgnoreCase)) loaderVersion = loader.Substring("forge-".Length);
+                    if (string.IsNullOrWhiteSpace(loaderVersion)) throw new InvalidOperationException("В манифесте сборки не указана версия Forge.");
+                    profileId = await Task.Run(() => ForgeInstallerService.InstallClient(_javaPath, instanceDir, mc, loaderVersion,
+                        message => Dispatcher.Invoke(() => StatusText.Text = message)));
+                }
+                else
+                {
+                    throw new NotSupportedException("Автоматическая установка загрузчика " + loader + " пока не реализована. Поддерживаются Fabric и Forge.");
+                }
+                info["installedLoader"] = loader;
+                info["installedLoaderVersion"] = loaderVersion;
+                info["loaderVersionId"] = profileId;
+                File.WriteAllText(infoPath, new JavaScriptSerializer().Serialize(info));
+                StatusText.Text = loader + " " + loaderVersion + " установлен.";
+                MessageBox.Show(loader + " " + loaderVersion + " установлен в выбранный экземпляр.\nПрофиль: " + profileId +
+                    "\n\nВажно: запуск профилей с современным форматом arguments пока не поддерживается; лаунчер сообщит об этом вместо некорректного запуска.",
+                    "Загрузчик установлен", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                StatusText.Text = "Ошибка установки загрузчика: " + ex.Message;
+                MessageBox.Show(ex.Message, "Установка загрузчика", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally { InstallLoaderButton.IsEnabled = true; }
+        }
+
+        private void ImportModpackButtonBusy(bool busy)
+        {
+            if (ImportModpackButton != null) ImportModpackButton.IsEnabled = !busy;
+        }
+
+        private void DetectJava_Click(object sender, RoutedEventArgs e)
+        {
+            _javaPath = JavaService.FindJavaForMajor(_settings.PreferredJavaMajor);
+            if (string.IsNullOrWhiteSpace(_javaPath)) _javaPath = JavaService.FindJava();
+            UpdateJavaStatus();
+            StatusText.Text = string.IsNullOrEmpty(_javaPath)
+                ? "Java не найдена. Установите Java и добавьте её в PATH."
+                : "Java найдена. Для запуска также потребуется установленная версия Minecraft.";
+        }
+
+        private async void InstallJava_Click(object sender, RoutedEventArgs e)
+        {
+            InstallJavaButton.IsEnabled = false;
+            DetectJavaButton.IsEnabled = false;
+            try
+            {
+                var selectedJava = JavaMajorBox.SelectedItem as ComboBoxItem;
+                int major = selectedJava == null ? 8 : Convert.ToInt32(selectedJava.Tag);
+                string installed = await Task.Run(() => JavaInstallerService.InstallJava(major, message =>
+                    Dispatcher.Invoke(() => StatusText.Text = message)));
+                _javaPath = installed;
+                _settings.JavaPath = installed;
+                _settings.PreferredJavaMajor = major;
+                if (major == 8) _settings.Java8Path = installed;
+                if (major == 17) _settings.Java17Path = installed;
+                if (major == 21) _settings.Java21Path = installed;
+                SettingsService.Save(_settings);
+                UpdateJavaStatus();
+                StatusText.Text = "Java " + major + " установлена и выбрана для запуска.";
+                MessageBox.Show("Java " + major + " успешно установлена локально:\n" + installed +
+                    "\n\nЛаунчер будет использовать эту Java, системная установка не изменяется.",
+                    "Установка Java завершена", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                StatusText.Text = "Ошибка установки Java: " + ex.Message;
+                MessageBox.Show("Не удалось установить Java 8.\n\n" + ex.Message +
+                    "\n\nПроверь подключение к интернету и доступность api.adoptium.net.",
+                    "Установка Java", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                InstallJavaButton.IsEnabled = true;
+                DetectJavaButton.IsEnabled = true;
+            }
+        }
+
+        private void HardwareDiagnostics_Click(object sender, RoutedEventArgs e)
+        {
+            string report = HardwareDiagnosticsService.GetReport();
+            MessageBox.Show(report, "Диагностика оборудования", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        private void UpdateJavaStatus()
+        {
+            if (string.IsNullOrEmpty(_javaPath))
+            {
+                JavaStatus.Text = "Java не найдена";
+                return;
+            }
+            string details = JavaService.GetVersion(_javaPath);
+            JavaStatus.Text = _javaPath + Environment.NewLine + details;
+        }
+
+        private static void SelectComboByTag(ComboBox combo, string tag)
+        {
+            foreach (ComboBoxItem item in combo.Items)
+            {
+                if (string.Equals(Convert.ToString(item.Tag), tag, StringComparison.OrdinalIgnoreCase))
+                {
+                    combo.SelectedItem = item;
+                    return;
+                }
+            }
+            if (combo.Items.Count > 0) combo.SelectedIndex = 0;
+        }
+
+        private void ApplyGraphicsPatch_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var versionItem = VersionBox.SelectedItem as ComboBoxItem;
+                var profileItem = GraphicsProfileBox.SelectedItem as ComboBoxItem;
+                string version = versionItem == null ? "b1.7.3" : Convert.ToString(versionItem.Tag);
+                string profile = profileItem == null ? "max" : Convert.ToString(profileItem.Tag);
+                GraphicsPatchResult result = LegacyGraphicsPatchService.Apply(GameDirectoryBox.Text, version, profile);
+
+                _settings.SelectedVersion = version;
+                _settings.GraphicsProfile = profile;
+                _settings.GameDirectory = GameDirectoryBox.Text;
+                var selectedInstanceItem = InstanceBox.SelectedItem as ComboBoxItem;
+                _settings.SelectedInstance = selectedInstanceItem == null ? "" : Convert.ToString(selectedInstanceItem.Tag);
+                SettingsService.Save(_settings);
+
+                StatusText.Text = profile == "default"
+                    ? "Патч не применён. Существующий options.txt не изменён."
+                    : "Intel HD профиль применён. Резервная копия: " + (result.BackupPath ?? "не требовалась");
+                MessageBox.Show(
+                    profile == "default"
+                        ? "Выбран режим без изменений."
+                        : "Профиль записан в:\n" + result.OptionsPath +
+                          "\n\nРезервная копия:\n" + (result.BackupPath ?? "Исходного options.txt не было") +
+                          "\n\nИзменено параметров: " + result.ChangedSettings + "\n" + result.Notes +
+                          "\n\nЭто настройка клиента, а не модификация драйвера Intel или игровых JAR-файлов.",
+                    "Intel HD compatibility profile", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Не удалось применить профиль: " + ex.Message,
+                    "Ошибка патча", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void Launch_Click(object sender, RoutedEventArgs e)
+        {
+            string name = (PlayerNameBox.Text ?? "").Trim();
+            if (!OfflineAccountService.IsValidUsername(name))
+            {
+                MessageBox.Show("Ник должен содержать 3–16 символов: латинские буквы, цифры или _.",
+                    "Профиль", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            try
+            {
+                OfflineSession session = OfflineAccountService.Create(name);
+                var selected = MemoryBox.SelectedItem as ComboBoxItem;
+                int memory = selected == null ? 1024 : Convert.ToInt32(selected.Tag);
+
+                _settings.PlayerName = session.Username;
+                _settings.OfflineUuid = session.Uuid;
+                _settings.AccountType = "Offline";
+                _settings.JavaPath = _javaPath ?? "";
+                _settings.MemoryMb = memory;
+                var versionItem = VersionBox.SelectedItem as ComboBoxItem;
+                var profileItem = GraphicsProfileBox.SelectedItem as ComboBoxItem;
+                _settings.SelectedVersion = versionItem == null ? "b1.7.3" : Convert.ToString(versionItem.Tag);
+                _settings.GraphicsProfile = profileItem == null ? "max" : Convert.ToString(profileItem.Tag);
+                _settings.GameDirectory = GameDirectoryBox.Text;
+                var selectedInstanceItem = InstanceBox.SelectedItem as ComboBoxItem;
+                _settings.SelectedInstance = selectedInstanceItem == null ? "" : Convert.ToString(selectedInstanceItem.Tag);
+                SettingsService.Save(_settings);
+
+                OfflineUuidText.Text = "UUID: " + session.Uuid;
+                StatusText.Text = "Offline-профиль сохранён: " + session.Username;
+                MessageBox.Show(
+                    "Локальный Offline-профиль и настройки сохранены.\n\nИгрок: " + session.Username +
+                    "\nUUID: " + session.Uuid +
+                    "\nТип: Offline (без Microsoft)\nПамять: " + memory + " МБ\nВерсия: " + _settings.SelectedVersion +
+                    "\n\nДля установки нажми «Скачать / установить версию».",
+                    "Offline-профиль готов", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Не удалось сохранить профиль: " + ex.Message,
+                    "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private string SelectedVersionId()
+        {
+            var item = VersionBox.SelectedItem as ComboBoxItem;
+            return item == null ? "b1.7.3" : Convert.ToString(item.Tag);
+        }
+
+        private async void Install_Click(object sender, RoutedEventArgs e)
+        {
+            string root = SelectedGameRoot();
+            string version = SelectedInstanceVersion();
+            if (string.IsNullOrWhiteSpace(root))
+            {
+                MessageBox.Show("Укажи папку игры.", "Установка", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            InstallButton.IsEnabled = false;
+            LaunchButton.IsEnabled = false;
+            StatusText.Text = "Подготовка загрузки…";
+            try
+            {
+                InstallResult result = await Task.Run(() => LegacyInstallerService.Install(root, version, message =>
+                    Dispatcher.Invoke(() => StatusText.Text = message)));
+                StatusText.Text = "Minecraft " + version + " установлен.";
+                MessageBox.Show("Версия " + version + " установлена.\n\n" + result.Message +
+                    "\n\nСледующий шаг — нажать «Запустить Minecraft».", "Установка завершена",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                StatusText.Text = "Ошибка установки: " + ex.Message;
+                MessageBox.Show("Не удалось установить Minecraft.\n\n" + ex.Message +
+                    "\n\nПроверь подключение к интернету и доступность официальных серверов.",
+                    "Ошибка загрузки", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                InstallButton.IsEnabled = true;
+                LaunchButton.IsEnabled = true;
+            }
+        }
+
+        private void LaunchGame_Click(object sender, RoutedEventArgs e)
+        {
+            string name = (PlayerNameBox.Text ?? "").Trim();
+            if (!OfflineAccountService.IsValidUsername(name))
+            {
+                MessageBox.Show("Ник должен содержать 3–16 символов: латинские буквы, цифры или _.",
+                    "Профиль", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            try
+            {
+                if (string.IsNullOrWhiteSpace(_javaPath) || !System.IO.File.Exists(_javaPath))
+                    throw new InvalidOperationException("Java не найдена. Нажми «Установить Java 8 автоматически» или укажи установленную Java.");
+                OfflineSession session = OfflineAccountService.Create(name);
+                string version = SelectedInstanceVersion();
+                string gameRoot = SelectedGameRoot();
+                string launchVersionId = version;
+                bool hasImportedInstance = !string.IsNullOrWhiteSpace(_settings.SelectedInstance);
+                if (hasImportedInstance)
+                {
+                    string instanceInfoPath = Path.Combine(InstancesRoot, _settings.SelectedInstance, "potato-instance.json");
+                    if (File.Exists(instanceInfoPath))
+                    {
+                        var instanceInfo = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(instanceInfoPath));
+                        object installedProfile;
+                        if (instanceInfo.TryGetValue("loaderVersionId", out installedProfile) && installedProfile != null && !string.IsNullOrWhiteSpace(Convert.ToString(installedProfile)))
+                            launchVersionId = Convert.ToString(installedProfile);
+                    }
+                }
+                var memoryItem = MemoryBox.SelectedItem as ComboBoxItem;
+                int memory = memoryItem == null ? 768 : Convert.ToInt32(memoryItem.Tag);
+                _settings.PlayerName = session.Username;
+                _settings.OfflineUuid = session.Uuid;
+                _settings.AccountType = "Offline";
+                _settings.JavaPath = _javaPath ?? "";
+                _settings.MemoryMb = memory;
+                _settings.SelectedVersion = version;
+                _settings.GameDirectory = GameDirectoryBox.Text;
+                var profileItem = GraphicsProfileBox.SelectedItem as ComboBoxItem;
+                _settings.GraphicsProfile = profileItem == null ? "max" : Convert.ToString(profileItem.Tag);
+                SettingsService.Save(_settings);
+
+                string profileJson = Path.Combine(gameRoot, "versions", launchVersionId, launchVersionId + ".json");
+                if (!File.Exists(profileJson)) throw new FileNotFoundException("Профиль версии не найден. Сначала установи Minecraft и загрузчик.", profileJson);
+                var profile = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(profileJson));
+                bool modern = profile.ContainsKey("arguments") || profile.ContainsKey("inheritsFrom");
+                if (modern)
+                {
+                    int requiredJava = ModernLaunchService.GetRequiredJavaMajor(gameRoot, launchVersionId);
+                    int selectedJavaMajor = JavaService.GetMajorVersion(_javaPath);
+                    if (selectedJavaMajor < requiredJava)
+                    {
+                        string suitable = requiredJava <= 8 ? _settings.Java8Path :
+                            (requiredJava <= 17 ? _settings.Java17Path : _settings.Java21Path);
+                        if (string.IsNullOrWhiteSpace(suitable) || !File.Exists(suitable))
+                            suitable = JavaService.FindJavaForMajor(requiredJava <= 8 ? 8 : (requiredJava <= 17 ? 17 : 21));
+                        if (string.IsNullOrWhiteSpace(suitable) || !File.Exists(suitable))
+                            throw new InvalidOperationException("Для этой версии Minecraft требуется Java " + requiredJava + ". Выбери её в списке Java и нажми «Установить выбранную Java».");
+                        _javaPath = suitable;
+                        _settings.JavaPath = suitable;
+                        SettingsService.Save(_settings);
+                        UpdateJavaStatus();
+                    }
+                    ModernLaunchService.Launch(gameRoot, launchVersionId, _javaPath, session.Username, session.Uuid, memory,
+                        message => Dispatcher.Invoke(() => StatusText.Text = message));
+                }
+                else
+                    LegacyInstallerService.Launch(gameRoot, launchVersionId, _javaPath, session.Username, session.Uuid, memory);
+                OfflineUuidText.Text = "UUID: " + session.Uuid;
+                StatusText.Text = "Minecraft " + launchVersionId + " запущен с Offline-профилем.";
+            }
+            catch (Exception ex)
+            {
+                StatusText.Text = "Не удалось запустить Minecraft: " + ex.Message;
+                MessageBox.Show(ex.Message, "Запуск Minecraft", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+    }
+}

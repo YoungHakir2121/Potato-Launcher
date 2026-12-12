@@ -1,0 +1,243 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Web.Script.Serialization;
+
+namespace PotatoLauncher.Services
+{
+    /// <summary>Launcher for Mojang's modern version metadata, including inherited Fabric/Forge profiles.</summary>
+    public static class ModernLaunchService
+    {
+        private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+
+        public static Process Launch(string gameRoot, string versionId, string javaPath, string username, string uuid, int memoryMb, Action<string> report)
+        {
+            if (string.IsNullOrWhiteSpace(javaPath) || !File.Exists(javaPath)) throw new FileNotFoundException("Java не найдена.", javaPath);
+            string versionsRoot = Path.Combine(gameRoot, "versions");
+            var chain = LoadChain(versionsRoot, versionId);
+            var top = chain[0];
+            var baseMeta = chain[chain.Count - 1];
+            var javaVersion = Obj(baseMeta, "javaVersion");
+            int requiredJava;
+            if (int.TryParse(Get(javaVersion, "majorVersion"), out requiredJava))
+            {
+                string javaDetails = JavaService.GetVersion(javaPath);
+                var match = System.Text.RegularExpressions.Regex.Match(javaDetails ?? "", @"(?:1\.)?(\d+)");
+                int actualJava;
+                if (match.Success && int.TryParse(match.Groups[1].Value, out actualJava) && actualJava < requiredJava)
+                    throw new InvalidOperationException("Для Minecraft " + Get(baseMeta, "id") + " требуется Java " + requiredJava + ", а выбрана Java " + actualJava + ". Установи совместимую Java и выбери её в настройках.");
+            }
+            string assetsRoot = Path.Combine(gameRoot, "assets");
+            string nativesRoot = Path.Combine(gameRoot, "versions", versionId, "natives");
+            Directory.CreateDirectory(nativesRoot);
+
+            var classpath = new List<string>();
+            foreach (var meta in chain.AsEnumerable().Reverse())
+            {
+                string id = Get(meta, "id");
+                string jar = Path.Combine(versionsRoot, id, id + ".jar");
+                if (File.Exists(jar)) classpath.Add(jar);
+                foreach (var lib in List(meta, "libraries"))
+                {
+                    if (!Allowed(lib, false)) continue;
+                    var downloads = Obj(lib, "downloads");
+                    var artifact = Obj(downloads, "artifact");
+                    {
+                        string rel = Get(artifact, "path");
+                        if (string.IsNullOrEmpty(rel)) rel = MavenPath(Get(lib, "name"));
+                        string url = Get(artifact, "url");
+                        if (string.IsNullOrEmpty(url) && !string.IsNullOrEmpty(rel)) url = Get(lib, "url").TrimEnd('/') + "/" + rel;
+                        if (!string.IsNullOrEmpty(rel))
+                        {
+                            string target = Path.Combine(gameRoot, "libraries", rel.Replace('/', Path.DirectorySeparatorChar));
+                            EnsureFile(url, target, Get(artifact, "sha1"), report);
+                            if (File.Exists(target) && !classpath.Contains(target, StringComparer.OrdinalIgnoreCase)) classpath.Add(target);
+                        }
+                    }
+                    var classifiers = Obj(downloads, "classifiers");
+                    string nativeKey = NativeKey(lib);
+                    var nativeArtifact = Obj(classifiers, nativeKey);
+                    if (nativeArtifact != null)
+                    {
+                        string rel = Get(nativeArtifact, "path");
+                        string target = Path.Combine(gameRoot, "libraries", rel.Replace('/', Path.DirectorySeparatorChar));
+                        EnsureFile(Get(nativeArtifact, "url"), target, Get(nativeArtifact, "sha1"), report);
+                        ExtractNativeJar(target, nativesRoot, List(Obj(lib, "extract"), "exclude"));
+                    }
+                }
+            }
+            string mainClass = Get(top, "mainClass");
+            if (string.IsNullOrEmpty(mainClass)) throw new InvalidDataException("В профиле отсутствует mainClass.");
+            string assetIndex = Get(Obj(baseMeta, "assetIndex"), "id");
+            string loggingPath = "";
+            var logging = Obj(baseMeta, "logging");
+            var clientLogging = Obj(logging, "client");
+            var loggingFile = Obj(clientLogging, "file");
+            if (loggingFile != null)
+            {
+                string logId = Get(loggingFile, "id");
+                loggingPath = Path.Combine(gameRoot, "assets", "log_configs", logId);
+                EnsureFile(Get(loggingFile, "url"), loggingPath, Get(loggingFile, "sha1"), report);
+            }
+            string clientJar = Path.Combine(versionsRoot, Get(baseMeta, "id"), Get(baseMeta, "id") + ".jar");
+            if (!File.Exists(clientJar)) throw new FileNotFoundException("Не найден клиентский JAR базовой версии. Сначала установи Minecraft.", clientJar);
+            if (!classpath.Contains(clientJar, StringComparer.OrdinalIgnoreCase)) classpath.Insert(0, clientJar);
+
+            var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                {"${natives_directory}", nativesRoot}, {"${launcher_name}", "PotatoLauncher"}, {"${launcher_version}", "0.10.0"},
+                {"${classpath}", string.Join(Path.PathSeparator.ToString(), classpath)}, {"${classpath_separator}", Path.PathSeparator.ToString()},
+                {"${library_directory}", Path.Combine(gameRoot, "libraries")}, {"${version_name}", Get(top, "id")},
+                {"${game_directory}", gameRoot}, {"${assets_root}", assetsRoot}, {"${assets_index_name}", assetIndex},
+                {"${auth_player_name}", username}, {"${auth_uuid}", uuid}, {"${auth_access_token}", "0"},
+                {"${user_type}", "legacy"}, {"${version_type}", Get(top, "type") == "" ? "release" : Get(top, "type")},
+                {"${user_properties}", "{}"}, {"${clientid}", ""}, {"${auth_xuid}", ""}, {"${resolution_width}", "854"}, {"${resolution_height}", "480"},
+                {"${path}", loggingPath}
+            };
+            var jvm = new List<string>();
+            var game = new List<string>();
+            var argsObj = Obj(top, "arguments");
+            if (argsObj != null)
+            {
+                AddArguments(jvm, List(argsObj, "jvm"), values, true);
+                AddArguments(game, List(argsObj, "game"), values, false);
+            }
+            else
+            {
+                // Some loader profiles inherit the old minecraftArguments format.
+                string old = Get(top, "minecraftArguments");
+                if (string.IsNullOrEmpty(old)) old = Get(baseMeta, "minecraftArguments");
+                if (!string.IsNullOrEmpty(old)) game.AddRange(SplitLegacy(old).Select(x => Expand(x, values)));
+            }
+            if (!jvm.Any(x => x.Contains("${classpath}")))
+            {
+                jvm.Add("-Djava.library.path=" + nativesRoot);
+                jvm.Add("-cp"); jvm.Add(string.Join(Path.PathSeparator.ToString(), classpath));
+            }
+            if (!jvm.Any(x => x.StartsWith("-Xmx", StringComparison.OrdinalIgnoreCase))) jvm.Add("-Xmx" + Math.Max(512, Math.Min(memoryMb, 2048)) + "M");
+            if (!jvm.Any(x => x.StartsWith("-Xms", StringComparison.OrdinalIgnoreCase))) jvm.Add("-Xms256M");
+            var command = new List<string>(jvm) { mainClass };
+            command.AddRange(game);
+            string arguments = string.Join(" ", command.Select(QuoteArg));
+            report("Запуск профиля " + versionId + " с современными аргументами Minecraft...");
+            var start = new ProcessStartInfo { FileName = javaPath, Arguments = arguments, WorkingDirectory = gameRoot, UseShellExecute = false, CreateNoWindow = false };
+            return Process.Start(start);
+        }
+
+        public static int GetRequiredJavaMajor(string gameRoot, string versionId)
+        {
+            var chain = LoadChain(Path.Combine(gameRoot, "versions"), versionId);
+            var java = Obj(chain[chain.Count - 1], "javaVersion");
+            int major;
+            return int.TryParse(Get(java, "majorVersion"), out major) ? major : 8;
+        }
+
+        private static List<Dictionary<string, object>> LoadChain(string root, string id)
+        {
+            var result = new List<Dictionary<string, object>>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            while (!string.IsNullOrEmpty(id))
+            {
+                if (!seen.Add(id)) throw new InvalidDataException("Обнаружен цикл наследования версий: " + id);
+                string path = Path.Combine(root, id, id + ".json");
+                if (!File.Exists(path)) throw new FileNotFoundException("Не найден JSON профиля версии: " + id, path);
+                var meta = Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(path));
+                result.Add(meta);
+                id = Get(meta, "inheritsFrom");
+                if (result.Count > 12) throw new InvalidDataException("Слишком длинная цепочка наследования профиля.");
+            }
+            return result;
+        }
+
+        private static void AddArguments(List<string> target, List<object> source, Dictionary<string, string> values, bool jvm)
+        {
+            foreach (object item in source)
+            {
+                string value = item as string;
+                if (value != null) { target.Add(Expand(value, values)); continue; }
+                var obj = item as Dictionary<string, object>;
+                if (obj == null || !Allowed(obj, true)) continue;
+                object raw; if (!obj.TryGetValue("value", out raw)) continue;
+                var one = raw as string; if (one != null) { target.Add(Expand(one, values)); continue; }
+                var many = raw as IList; if (many != null) foreach (var part in many) if (part is string) target.Add(Expand((string)part, values));
+            }
+        }
+
+        private static bool Allowed(Dictionary<string, object> item, bool evaluateFeatures)
+        {
+            var rules = List(item, "rules"); if (rules.Count == 0) return true;
+            bool allowed = false;
+            foreach (var raw in rules)
+            {
+                var rule = raw as Dictionary<string, object>; if (rule == null) continue;
+                var os = Obj(rule, "os"); string name = Get(os, "name");
+                bool match = string.IsNullOrEmpty(name) || name == "windows";
+                string arch = Get(os, "arch");
+                if (!string.IsNullOrEmpty(arch)) match &= (Environment.Is64BitOperatingSystem ? "64" : "32") == arch;
+                string version = Get(os, "version");
+                if (!string.IsNullOrEmpty(version)) { try { match &= System.Text.RegularExpressions.Regex.IsMatch(Environment.OSVersion.Version.ToString(), version); } catch { match = false; } }
+                if (evaluateFeatures && Obj(rule, "features") != null) match = false; // No demo/quick-play feature flags are enabled.
+                if (match) allowed = Get(rule, "action") == "allow";
+            }
+            return allowed;
+        }
+
+        private static string NativeKey(Dictionary<string, object> lib)
+        {
+            var natives = Obj(lib, "natives"); string key = Get(natives, "windows");
+            if (string.IsNullOrEmpty(key)) return "";
+            object classifiers = Obj(Obj(lib, "downloads"), "classifiers");
+            if (classifiers == null) return "";
+            var dict = classifiers as Dictionary<string, object>;
+            if (dict != null && dict.ContainsKey(key)) return key;
+            string arch = Environment.Is64BitOperatingSystem ? "64" : "32";
+            key = key.Replace("${arch}", arch);
+            return dict != null && dict.ContainsKey(key) ? key : "";
+        }
+
+        private static void EnsureFile(string url, string path, string sha1, Action<string> report)
+        {
+            if (string.IsNullOrEmpty(url)) return;
+            if (File.Exists(path) && (string.IsNullOrEmpty(sha1) || Hash(path).Equals(sha1, StringComparison.OrdinalIgnoreCase))) return;
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            report("Проверка библиотеки: " + Path.GetFileName(path));
+            using (var wc = new WebClient()) { wc.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.10.0"; wc.DownloadFile(url, path); }
+            if (!string.IsNullOrEmpty(sha1) && !Hash(path).Equals(sha1, StringComparison.OrdinalIgnoreCase)) { try { File.Delete(path); } catch { } throw new InvalidDataException("SHA-1 библиотеки не совпал: " + path); }
+        }
+
+        private static void ExtractNativeJar(string jar, string destination, List<object> excludes)
+        {
+            using (var zip = ZipFile.OpenRead(jar))
+            {
+                foreach (var entry in zip.Entries)
+                {
+                    if (entry.FullName.EndsWith("/")) continue;
+                    if (excludes.Any(x => entry.FullName.StartsWith(Convert.ToString(x), StringComparison.OrdinalIgnoreCase))) continue;
+                    string name = Path.GetFileName(entry.FullName); if (string.IsNullOrEmpty(name)) continue;
+                    string target = Path.Combine(destination, name); entry.ExtractToFile(target, true);
+                }
+            }
+        }
+        private static string MavenPath(string coordinate)
+        {
+            if (string.IsNullOrEmpty(coordinate)) return "";
+            string[] p = coordinate.Split(':'); if (p.Length < 3) return "";
+            string classifier = p.Length > 3 ? "-" + p[3] : "";
+            return p[0].Replace('.', '/') + "/" + p[1] + "/" + p[2] + "/" + p[1] + "-" + p[2] + classifier + ".jar";
+        }
+        private static string Expand(string value, Dictionary<string, string> values) { foreach (var pair in values) value = value.Replace(pair.Key, pair.Value ?? ""); return value; }
+        private static IEnumerable<string> SplitLegacy(string text) { return System.Text.RegularExpressions.Regex.Matches(text, "\\\"([^\\\"]*)\\\"|(\\S+)").Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value); }
+        private static string QuoteArg(string value) { if (value == null) return "\"\""; return "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""; }
+        private static string Hash(string path) { using (var sha = SHA1.Create()) using (var s = File.OpenRead(path)) return BitConverter.ToString(sha.ComputeHash(s)).Replace("-", "").ToLowerInvariant(); }
+        private static Dictionary<string, object> Obj(Dictionary<string, object> d, string k) { object v; return d != null && d.TryGetValue(k, out v) ? v as Dictionary<string, object> : null; }
+        private static string Get(Dictionary<string, object> d, string k) { object v; return d != null && d.TryGetValue(k, out v) && v != null ? Convert.ToString(v) : ""; }
+        private static List<object> List(Dictionary<string, object> d, string k) { object v; if (d == null || !d.TryGetValue(k, out v)) return new List<object>(); var a = v as IList; return a == null ? new List<object>() : a.Cast<object>().ToList(); }
+    }
+}

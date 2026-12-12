@@ -1,0 +1,80 @@
+name: Build Potato Launcher
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths:
+      - '**.cs'
+      - '**.xaml'
+      - '**.csproj'
+      - '**.sln'
+      - '**.iss'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Windows app and packages
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Add MSBuild to PATH
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build Release
+        shell: pwsh
+        run: msbuild PotatoLauncher.sln /m /t:Rebuild /p:Configuration=Release '/p:Platform=Any CPU' /verbosity:minimal
+
+      - name: Prepare portable package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = 'PotatoLauncher/bin/Release/PotatoLauncher.exe'
+          if (!(Test-Path $exe)) { throw "Build output not found: $exe" }
+          if (Test-Path 'Portable') { Remove-Item 'Portable' -Recurse -Force }
+          New-Item -ItemType Directory -Path 'Portable/data' -Force | Out-Null
+          Copy-Item 'PotatoLauncher/bin/Release/*' 'Portable/' -Recurse -Force
+          Set-Content -Path 'Portable/portable.flag' -Value 'Portable mode enabled'
+          Compress-Archive -Path 'Portable/*' -DestinationPath 'PotatoLauncher-0.10.0-Portable.zip' -Force
+
+      - name: Prepare installer payload
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (Test-Path 'InstallerPayload') { Remove-Item 'InstallerPayload' -Recurse -Force }
+          New-Item -ItemType Directory -Path 'InstallerPayload' | Out-Null
+          Copy-Item 'PotatoLauncher/bin/Release/*' 'InstallerPayload/' -Recurse -Force
+          if (!(Test-Path 'InstallerPayload/PotatoLauncher.exe')) { throw 'Installer payload is missing PotatoLauncher.exe' }
+          if (Test-Path 'InstallerPayload/portable.flag') { Remove-Item 'InstallerPayload/portable.flag' -Force }
+
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = @(
+            "$env:ProgramFiles(x86)/Inno Setup 6/ISCC.exe",
+            "$env:ProgramFiles/Inno Setup 6/ISCC.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (!$iscc) { throw 'Inno Setup compiler (ISCC.exe) was not found.' }
+          New-Item -ItemType Directory -Path 'Installer' -Force | Out-Null
+          & $iscc 'PotatoLauncher-Setup.iss'
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+          if (!(Test-Path 'Installer/PotatoLauncher-Setup-0.10.0.exe')) { throw 'Installer EXE was not created.' }
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: PotatoLauncher-0.10.0-Windows
+          if-no-files-found: error
+          path: |
+            PotatoLauncher-0.10.0-Portable.zip
+            Installer/PotatoLauncher-Setup-0.10.0.exe
