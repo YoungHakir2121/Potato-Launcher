@@ -181,23 +181,55 @@ Rewrite не должен означать потерю функциональн
 
 ## 7. Установка и запуск Minecraft
 
-LauncherEngine должен покрывать следующие сценарии:
+### Реализованный первый срез (Windows, официальный Mojang metadata)
 
-- Получение Mojang version JSON и проверка SHA-1, указанного в manifest.
-- Построение цепочки inheritsFrom с защитой от циклов и ограничения глубины.
-- Объединение базовых JVM/game arguments и аргументов loader overlay без потери параметров родителя.
-- Применение OS rules и features в правильном порядке.
-- Вычисление classpath и natives с учётом classifiers и excludes.
-- Поддержка modern arguments и legacy minecraftArguments.
-- Определение обязательной major-версии Java из метаданных.
-- Корректное формирование командной строки через ProcessStartInfo.ArgumentList, а не собственное склеивание аргументов с кавычками.
-- Отдельные game working directory и instance environment.
-- Передача offline username/UUID и совместимых offline-параметров.
-- Отслеживание PID, stdout/stderr при доступности, exit code и жизненного цикла процесса.
+В ветке rewrite-v2 реализован начальный Mojang install/launch path:
 
-Каждая операция установки имеет progress events, cancellation и безопасный временный каталог. Незаконченная загрузка не должна оставлять файл с именем финального артефакта.
+- Получение version JSON из HTTPS URL, опубликованного в manifest; проверка SHA-1, если он задан.
+- Разрешение inheritsFrom цепочек до 16 профилей, обнаружение циклов и загрузка метаданных родителей из каталога или с Mojang.
+- Загрузка client JAR, Maven libraries, Windows natives, asset index и asset objects.
+- Применение Windows OS rules и базовых feature rules при выборе библиотек и аргументов.
+- Выбор natives classifier по Windows architecture, распаковка с проверкой путей и учётом extract.exclude.
+- Поддержка legacy virtual assets и map_to_resources.
+- Загрузка client logging configuration.
+- Разрешение modern arguments и legacy minecraftArguments, замена placeholder-ов офлайн-профиля, classpath, assets и natives.
+- Определение required Java major из метаданных и сравнение с выбранной Java, если её версия может быть прочитана.
+- Запуск отдельного Java-процесса через ProcessStartInfo.ArgumentList без ручной сборки кавычек.
+- WPF-кнопка Install and launch с прогрессом операции и отслеживанием завершения процесса.
 
-Для старых версий нельзя предполагать, что современный version JSON существует. Legacy-установщик должен быть отдельным стратегическим путём с собственными тестами.
+Файлы публикуются через временное имя и перемещаются в конечное место после проверки ожидаемого размера и SHA-1. Для сетевых ошибок предусмотрены ограниченные повторы. HTTPS redirect проверяется по конечному RequestUri. ZIP natives и все относительные пути проверяются на выход из целевого каталога.
+
+Текущие ограничения этого среза:
+
+- Первая поддерживаемая платформа — Windows; OS rules и native classifiers других ОС пока не реализованы.
+- Java должна быть заранее установлена и обнаружена через JAVA_HOME, PATH или стандартные каталоги Program Files.
+- Установка направлена в общий game root. Отдельные изолированные экземпляры и per-instance game directories появятся на этапе D.
+- Локальные и исторические профили пока нельзя запустить через новый installer; для них требуются отдельные источники/стратегии.
+- Исторические Pre-Classic, Classic, Indev и Infdev не становятся installable только потому, что отображаются в каталоге.
+- Загрузчики пока не установлены; их наследование будет использовать тот же механизм metadata chain после реализации loader installers.
+- Загрузка реализована последовательно, без параллельного планировщика и глобального content-addressed cache.
+
+### Следующие требования к движку
+
+- Полноценные OS rules, features и библиотечная совместимость для Windows; позже — Linux/macOS.
+- Отдельная legacy strategy для старых форматов метаданных.
+- Параллельная очередь загрузок с ограничением одновременных запросов, общей скоростью и отменой.
+- Проверка installed profiles и repair отсутствующих/повреждённых файлов.
+- Интеграция Java runtime manager и выбор major-версии для каждого профиля.
+- Process lifecycle: stdout/stderr, exit code, log discovery и crash report hints.
+- Поддержка per-instance game directory и environment.
+
+### Критерии тестирования
+
+- Manifest fixtures для release, snapshot, old_beta, old_alpha и неизвестных типов.
+- Мок HTTP handler для успешного скачивания и SHA-1 проверки client JAR.
+- Несовпадающий SHA-1 не публикует повреждённый финальный файл.
+- Цепочка наследования обнаруживает циклы и соблюдает лимит глубины.
+- Windows rules исключают несовместимые библиотеки.
+- ZIP natives блокирует traversal и применяет excludes.
+- Argument builder заменяет offline username/UUID и корректно обрабатывает пути с пробелами.
+- На чистом каталоге устанавливается и запускается выбранная тестовая версия в smoke matrix.
+
 
 ## 8. Загрузчики и модпаки
 
@@ -307,9 +339,11 @@ LauncherEngine должен покрывать следующие сценари
 
 ### Этап C — Launcher Engine
 
-Vanilla release, snapshots, old_beta/old_alpha, legacy profiles, Java selection, аргументы, natives, процесс игры и отменяемый download manager.
+**Первый срез реализован:** официальный Mojang metadata, client JAR, libraries, Windows natives, assets, logging config, inheritance, modern/legacy argument parsing и отдельный Java process.
 
-**Готово, когда:** smoke matrix запускает выбранные эталонные версии на чистом профиле и в уже заполненном кэше.
+**Проверка:** Windows CI на коммите 2b1934dd9e0a6490a038aeb40be64c2952b759c1 — сборка успешна, 19 тестов пройдены, ошибок нет.
+
+**Остаётся:** широкая smoke matrix на реальных версиях, repair workflow, полноценные OS/features rules, Java runtime manager, parallel download queue, legacy/historical installers и crash diagnostics.
 
 ### Этап D — Instances and loaders
 
