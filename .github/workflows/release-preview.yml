@@ -1,0 +1,120 @@
+name: Potato Launcher 2.0 Preview Build
+
+on:
+  push:
+    branches:
+      - "release/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: potato-launcher-preview-\${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package-windows:
+    name: Build and package Windows x64 preview
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore Windows x64 dependencies
+        run: dotnet restore PotatoLauncher.sln --runtime win-x64
+
+      - name: Build Release
+        run: dotnet build PotatoLauncher.sln --configuration Release --no-restore
+
+      - name: Run test suite
+        run: dotnet test tests/PotatoLauncher.Tests/PotatoLauncher.Tests.csproj --configuration Release --no-build --logger "trx;LogFileName=potato-tests.trx"
+
+      - name: Publish self-contained Windows application
+        run: dotnet publish src/PotatoLauncher.App/PotatoLauncher.App.csproj --configuration Release --runtime win-x64 --self-contained true --no-restore -p:PublishSingleFile=false -o publish/win-x64
+
+      - name: Prepare portable ZIP and checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $packageRoot = Join-Path $PWD 'dist/PotatoLauncher-2.0.0-preview.1-win-x64'
+          New-Item -ItemType Directory -Path $packageRoot -Force | Out-Null
+          Copy-Item 'publish/win-x64/*' $packageRoot -Recurse -Force
+          New-Item -ItemType Directory -Path (Join-Path $packageRoot 'data') -Force | Out-Null
+          Set-Content -Path (Join-Path $packageRoot 'portable.flag') -Value 'Potato Launcher 2.0 portable mode'
+          Copy-Item 'README-V2.md' (Join-Path $packageRoot 'README-V2.md') -Force
+
+          @'
+          POTATO LAUNCHER 2.0 — PREVIEW 1
+          Windows 10/11 x64
+
+          QUICK START
+          1. Extract the entire ZIP into a writable folder (for example, Desktop\PotatoLauncher).
+          2. Run PotatoLauncher.exe.
+          3. Create or select an offline profile.
+          4. Select a Vanilla, Fabric or Quilt instance and a Minecraft version.
+          5. Press "Установить и запустить". The first install needs an internet connection.
+
+          REQUIREMENTS
+          - Windows 10/11 x64.
+          - Java installed and discoverable through JAVA_HOME, PATH or a standard Program Files location.
+          - Internet access for the first download of Minecraft libraries, assets and loader metadata.
+          - .NET runtime is bundled; a separate .NET installation is not required.
+
+          NOTES
+          - portable.flag keeps launcher data beside this executable in the data folder.
+          - Offline profiles do not authenticate with Microsoft and cannot join online-mode servers.
+          - This is a preview build. Keep it separate from the stable Potato Launcher 0.61.x installation.
+          - Current loader support: Vanilla, Fabric and Quilt. Forge/NeoForge are not included in this preview.
+          '@ | Set-Content -Path (Join-Path $packageRoot 'TESTING.txt') -Encoding UTF8
+
+          $zipPath = Join-Path $PWD 'dist/PotatoLauncher-2.0.0-preview.1-win-x64.zip'
+          Compress-Archive -Path (Join-Path $packageRoot '*') -DestinationPath $zipPath -Force
+
+          $hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  PotatoLauncher-2.0.0-preview.1-win-x64.zip" |
+            Set-Content -Path (Join-Path $PWD 'dist/SHA256SUMS.txt') -Encoding ASCII
+
+          if (!(Test-Path (Join-Path $packageRoot 'PotatoLauncher.exe'))) {
+            throw 'Portable package is missing PotatoLauncher.exe.'
+          }
+          if (!(Test-Path $zipPath)) {
+            throw 'Portable ZIP was not created.'
+          }
+
+      - name: Upload preview ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: PotatoLauncher-2.0.0-preview.1-win-x64
+          if-no-files-found: error
+          path: |
+            dist/PotatoLauncher-2.0.0-preview.1-win-x64.zip
+            dist/SHA256SUMS.txt
+
+      - name: Publish GitHub prerelease
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0.0-preview.1
+          target_commitish: \${{ github.sha }}
+          name: Potato Launcher 2.0 Preview 1
+          prerelease: true
+          make_latest: false
+          generate_release_notes: true
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/PotatoLauncher-2.0.0-preview.1-win-x64.zip
+            dist/SHA256SUMS.txt
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PotatoLauncher-2.0.0-preview.1-test-results
+          if-no-files-found: warn
+          path: "**/TestResults/*.trx"
