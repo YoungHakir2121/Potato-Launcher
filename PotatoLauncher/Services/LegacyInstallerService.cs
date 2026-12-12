@@ -207,14 +207,41 @@ namespace PotatoLauncher.Services
 
         private static void ExtractNatives(string zipPath, string destination)
         {
+            const int maxEntries = 10000;
+            const long maxExpandedBytes = 256L * 1024L * 1024L;
+            const long maxEntryBytes = 64L * 1024L * 1024L;
+            long expandedBytes = 0;
+            Directory.CreateDirectory(destination);
+            string fullDestination = Path.GetFullPath(destination);
+
             using (var archive = ZipFile.OpenRead(zipPath))
             {
+                if (archive.Entries.Count > maxEntries)
+                    throw new InvalidDataException("Архив нативных библиотек содержит слишком много файлов.");
+
                 foreach (var entry in archive.Entries)
                 {
-                    if (entry.FullName.StartsWith("META-INF/", StringComparison.OrdinalIgnoreCase) || entry.FullName.EndsWith("/")) continue;
+                    if (entry.FullName.StartsWith("META-INF/", StringComparison.OrdinalIgnoreCase) ||
+                        entry.FullName.EndsWith("/", StringComparison.Ordinal)) continue;
+
+                    if (entry.Length < 0 || entry.Length > maxEntryBytes)
+                        throw new InvalidDataException("Файл в архиве нативных библиотек превышает допустимый размер.");
+
+                    expandedBytes += entry.Length;
+                    if (expandedBytes > maxExpandedBytes)
+                        throw new InvalidDataException("Распакованный размер нативных библиотек превышает лимит 256 МБ.");
+
+                    // Native jars are flattened intentionally, but reject dot names and links explicitly.
+                    int unixType = (entry.ExternalAttributes >> 16) & 0xF000;
+                    if (unixType == 0xA000)
+                        throw new InvalidDataException("Символические ссылки в архиве нативных библиотек запрещены.");
+
                     string name = Path.GetFileName(entry.FullName);
-                    if (string.IsNullOrEmpty(name)) continue;
-                    string target = Path.Combine(destination, name);
+                    if (string.IsNullOrWhiteSpace(name) || name == "." || name == ".." ||
+                        name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                        throw new InvalidDataException("Архив нативных библиотек содержит недопустимое имя файла.");
+
+                    string target = SafeCombine(fullDestination, name);
                     entry.ExtractToFile(target, true);
                 }
             }
@@ -225,6 +252,8 @@ namespace PotatoLauncher.Services
             Uri downloadUri;
             if (!Uri.TryCreate(url, UriKind.Absolute, out downloadUri) || downloadUri.Scheme != Uri.UriSchemeHttps)
                 throw new InvalidDataException("Разрешены только HTTPS-ссылки загрузки Minecraft.");
+            if (!string.IsNullOrEmpty(sha1) && !IsSha1(sha1))
+                throw new InvalidDataException("Метаданные содержат некорректную контрольную сумму SHA-1 для " + Path.GetFileName(path) + ".");
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             if (File.Exists(path) && !string.IsNullOrEmpty(sha1) && Hash(path).Equals(sha1, StringComparison.OrdinalIgnoreCase)) return;
             report(message);
@@ -234,7 +263,7 @@ namespace PotatoLauncher.Services
                 if (File.Exists(temporary)) File.Delete(temporary);
                 using (var client = new WebClient())
                 {
-                    client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.40.0";
+                    client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.50.0";
                     client.DownloadFile(downloadUri, temporary);
                 }
                 if (!string.IsNullOrEmpty(sha1) && !Hash(temporary).Equals(sha1, StringComparison.OrdinalIgnoreCase))
@@ -266,7 +295,7 @@ namespace PotatoLauncher.Services
             {
                 using (var client = new WebClient())
                 {
-                    client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.40.0";
+                    client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.50.0";
                     client.DownloadFile(uri, temporary);
                 }
                 var parsed = ReadJson(temporary);
@@ -315,7 +344,7 @@ namespace PotatoLauncher.Services
         {
             using (var client = new WebClient())
             {
-                client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.40.0";
+                client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.50.0";
                 return Json.Deserialize<Dictionary<string, object>>(client.DownloadString(url));
             }
         }
