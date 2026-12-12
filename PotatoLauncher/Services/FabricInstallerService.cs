@@ -42,7 +42,7 @@ namespace PotatoLauncher.Services
             var start = new ProcessStartInfo
             {
                 FileName = javaPath,
-                Arguments = "-jar " + Quote(installerPath) + " client -dir " + Quote(gameDirectory) + " -mcversion " + Quote(minecraftVersion) + " -loader " + Quote(loaderVersion) + " -noprofile",
+                Arguments = "-jar " + ProcessArgumentEscaping.Quote(installerPath) + " client -dir " + ProcessArgumentEscaping.Quote(gameDirectory) + " -mcversion " + ProcessArgumentEscaping.Quote(minecraftVersion) + " -loader " + ProcessArgumentEscaping.Quote(loaderVersion) + " -noprofile",
                 WorkingDirectory = gameDirectory, UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardOutput = true, RedirectStandardError = true,
                 StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
