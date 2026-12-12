@@ -68,11 +68,13 @@ namespace PotatoLauncher.Services
             int downloaded = 0;
             foreach (var file in GetList(index, "files"))
             {
-                string path = GetString(file, "path");
+                var fileObject = file as Dictionary<string, object>;
+                if (fileObject == null) continue;
+                string path = GetString(fileObject, "path");
                 if (string.IsNullOrWhiteSpace(path)) continue;
-                var env = GetObject(file, "env");
+                var env = GetObject(fileObject, "env");
                 if (env != null && string.Equals(GetString(env, "client"), "unsupported", StringComparison.OrdinalIgnoreCase)) continue;
-                var downloads = GetList(file, "downloads");
+                var downloads = GetList(fileObject, "downloads");
                 if (downloads.Count == 0) continue;
                 string url = Convert.ToString(downloads[0]);
                 string target = SafeTarget(dest, path);
@@ -82,7 +84,7 @@ namespace PotatoLauncher.Services
                     report("Загрузка файла сборки: " + Path.GetFileName(path));
                     using (var wc = new WebClient()) { wc.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.8.0"; wc.DownloadFile(url, target); }
                 }
-                var hashes = GetObject(file, "hashes");
+                var hashes = GetObject(fileObject, "hashes");
                 string sha1 = GetString(hashes, "sha1");
                 if (!string.IsNullOrEmpty(sha1) && !Hash(target).Equals(sha1, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Хэш файла сборки не совпал: " + path);

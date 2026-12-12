@@ -46,14 +46,15 @@ namespace PotatoLauncher.Services
                 if (File.Exists(jar)) classpath.Add(jar);
                 foreach (var lib in List(meta, "libraries"))
                 {
-                    if (!Allowed(lib, false)) continue;
-                    var downloads = Obj(lib, "downloads");
+                    var library = lib as Dictionary<string, object>;
+                    if (library == null || !Allowed(library, false)) continue;
+                    var downloads = Obj(library, "downloads");
                     var artifact = Obj(downloads, "artifact");
                     {
                         string rel = Get(artifact, "path");
-                        if (string.IsNullOrEmpty(rel)) rel = MavenPath(Get(lib, "name"));
+                        if (string.IsNullOrEmpty(rel)) rel = MavenPath(Get(library, "name"));
                         string url = Get(artifact, "url");
-                        if (string.IsNullOrEmpty(url) && !string.IsNullOrEmpty(rel)) url = Get(lib, "url").TrimEnd('/') + "/" + rel;
+                        if (string.IsNullOrEmpty(url) && !string.IsNullOrEmpty(rel)) url = Get(library, "url").TrimEnd('/') + "/" + rel;
                         if (!string.IsNullOrEmpty(rel))
                         {
                             string target = Path.Combine(gameRoot, "libraries", rel.Replace('/', Path.DirectorySeparatorChar));
@@ -62,14 +63,14 @@ namespace PotatoLauncher.Services
                         }
                     }
                     var classifiers = Obj(downloads, "classifiers");
-                    string nativeKey = NativeKey(lib);
+                    string nativeKey = NativeKey(library);
                     var nativeArtifact = Obj(classifiers, nativeKey);
                     if (nativeArtifact != null)
                     {
                         string rel = Get(nativeArtifact, "path");
                         string target = Path.Combine(gameRoot, "libraries", rel.Replace('/', Path.DirectorySeparatorChar));
                         EnsureFile(Get(nativeArtifact, "url"), target, Get(nativeArtifact, "sha1"), report);
-                        ExtractNativeJar(target, nativesRoot, List(Obj(lib, "extract"), "exclude"));
+                        ExtractNativeJar(target, nativesRoot, List(Obj(library, "extract"), "exclude"));
                     }
                 }
             }
