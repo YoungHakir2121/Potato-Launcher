@@ -1,7 +1,7 @@
 <Window x:Class="PotatoLauncher.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Potato Launcher 0.60.0"
+        Title="Potato Launcher 0.61.0"
         Height="760" Width="1080" MinHeight="650" MinWidth="860"
         WindowStartupLocation="CenterScreen"
         Background="#111318" Foreground="#E8EAF0"
@@ -196,7 +196,7 @@
                                FontSize="11" Foreground="#C3CAD4"/>
                     <TextBlock Text="Создан для слабых ПК" FontSize="10"
                                Foreground="{StaticResource Green}" Margin="0,10,0,0"/>
-                    <TextBlock Text="Potato Launcher 0.40.0" FontSize="10"
+                    <TextBlock Text="Potato Launcher 0.61.0" FontSize="10"
                                Foreground="#697281" Margin="0,14,0,0"/>
                 </StackPanel>
             </DockPanel>
@@ -275,6 +275,17 @@
                                     <TextBlock Text="Каждая сборка хранится отдельно от обычной игры."
                                                Style="{StaticResource FieldLabel}"/>
                                     <ComboBox x:Name="InstanceBox" SelectionChanged="InstanceBox_SelectionChanged"/>
+                                    <Grid Margin="0,9,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Button x:Name="OpenInstanceFolderButton" Content="Открыть папку"
+                                                Click="OpenInstanceFolder_Click" IsEnabled="False"/>
+                                        <Button x:Name="DeleteInstanceButton" Grid.Column="2" Content="Удалить сборку"
+                                                Click="DeleteInstance_Click" IsEnabled="False"/>
+                                    </Grid>
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource Card}">
@@ -328,6 +339,8 @@
                                                Foreground="{StaticResource TextMuted}" FontSize="11" Margin="0,0,0,12"/>
                                     <Button Content="Показать диагностику компьютера"
                                             Click="HardwareDiagnostics_Click"/>
+                                    <Button Content="Открыть папку журналов"
+                                            Click="OpenLogsFolder_Click" Margin="0,8,0,0"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
