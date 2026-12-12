@@ -53,7 +53,6 @@ namespace PotatoLauncher.Services
             Directory.CreateDirectory(librariesRoot);
             Directory.CreateDirectory(nativesRoot);
             var classpath = new List<string> { clientPath };
-            string osName = "windows";
             string arch = Environment.Is64BitOperatingSystem ? "64" : "32";
             foreach (var library in GetList(meta, "libraries"))
             {
@@ -224,7 +223,7 @@ namespace PotatoLauncher.Services
                 if (File.Exists(temporary)) File.Delete(temporary);
                 using (var client = new WebClient())
                 {
-                    client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.10.1";
+                    client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.30.0";
                     client.DownloadFile(downloadUri, temporary);
                 }
                 if (!string.IsNullOrEmpty(sha1) && !Hash(temporary).Equals(sha1, StringComparison.OrdinalIgnoreCase))
@@ -248,7 +247,7 @@ namespace PotatoLauncher.Services
         {
             using (var client = new WebClient())
             {
-                client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.10.1";
+                client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.30.0";
                 return Json.Deserialize<Dictionary<string, object>>(client.DownloadString(url));
             }
         }
