@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
@@ -19,6 +20,13 @@ namespace PotatoLauncher.Services
         public string Message { get; set; }
     }
 
+    public sealed class InstallProgress
+    {
+        public string Message { get; set; }
+        public long BytesReceived { get; set; }
+        public long TotalBytes { get; set; }
+    }
+
     public static class LegacyInstallerService
     {
         private const string ManifestUrl = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
@@ -26,6 +34,13 @@ namespace PotatoLauncher.Services
 
         public static InstallResult Install(string gameRoot, string versionId, Action<string> report)
         {
+            return Install(gameRoot, versionId, report, CancellationToken.None, null);
+        }
+
+        public static InstallResult Install(string gameRoot, string versionId, Action<string> report,
+            CancellationToken cancellationToken, Action<InstallProgress> progress)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(gameRoot)) throw new ArgumentException("Не указана папка игры.");
             if (string.IsNullOrWhiteSpace(versionId) || versionId.Length > 64 ||
                 versionId.Any(c => !(char.IsLetterOrDigit(c) || c == '.' || c == '_' || c == '-')))
@@ -38,7 +53,7 @@ namespace PotatoLauncher.Services
             string installMarker = Path.Combine(versionDir, "potato-install.json");
             if (File.Exists(installMarker)) File.Delete(installMarker);
             report("Получение официального списка версий…");
-            var manifest = GetCachedManifest();
+            var manifest = GetCachedManifest(cancellationToken);
             ValidateManifest(manifest);
             var versions = GetList(manifest, "versions");
             var entry = versions.FirstOrDefault(v => GetString(v, "id") == versionId);
@@ -49,7 +64,7 @@ namespace PotatoLauncher.Services
             if (!IsSha1(metadataSha1) || !IsOfficialMetadataUrl(jsonUrl))
                 throw new InvalidDataException("Каталог Mojang содержит некорректную ссылку или SHA-1 метаданных версии.");
             string jsonPath = Path.Combine(versionDir, versionId + ".json");
-            Download(jsonUrl, jsonPath, metadataSha1, report, "Загрузка метаданных…");
+            Download(jsonUrl, jsonPath, metadataSha1, report, "Загрузка метаданных…", cancellationToken, progress);
             var meta = ReadJson(jsonPath);
             ValidateVersionMetadata(meta, versionId);
             string clientPath = Path.Combine(versionDir, versionId + ".jar");
@@ -57,7 +72,7 @@ namespace PotatoLauncher.Services
             var client = GetObject(downloads, "client");
             if (client == null) client = GetObject(GetObject(GetObject(meta, "mainJar"), "downloads"), "artifact");
             if (client == null) throw new InvalidOperationException("В метаданных версии нет клиентского JAR. Эта историческая сборка не поддерживается автоматической установкой.");
-            Download(GetString(client, "url"), clientPath, GetString(client, "sha1"), report, "Загрузка Minecraft " + versionId + "…");
+            Download(GetString(client, "url"), clientPath, GetString(client, "sha1"), report, "Загрузка Minecraft " + versionId + "…", cancellationToken, progress);
 
             string librariesRoot = Path.Combine(gameRoot, "libraries");
             string nativesRoot = Path.Combine(gameRoot, "versions", versionId, "natives");
@@ -67,6 +82,7 @@ namespace PotatoLauncher.Services
             string arch = Environment.Is64BitOperatingSystem ? "64" : "32";
             foreach (var library in GetList(meta, "libraries"))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!AllowedByRules(library)) continue;
                 string artifactPath = null;
                 var downloadsObj = GetObject(library, "downloads");
@@ -75,7 +91,7 @@ namespace PotatoLauncher.Services
                 {
                     string relative = GetString(artifact, "path");
                     artifactPath = SafeCombine(librariesRoot, relative);
-                    Download(GetString(artifact, "url"), artifactPath, GetString(artifact, "sha1"), report, "Библиотека: " + Path.GetFileName(artifactPath));
+                    Download(GetString(artifact, "url"), artifactPath, GetString(artifact, "sha1"), report, "Библиотека: " + Path.GetFileName(artifactPath), cancellationToken, progress);
                     classpath.Add(artifactPath);
                 }
 
@@ -89,8 +105,8 @@ namespace PotatoLauncher.Services
                     if (native != null)
                     {
                         string nativePath = SafeCombine(librariesRoot, GetString(native, "path"));
-                        Download(GetString(native, "url"), nativePath, GetString(native, "sha1"), report, "Нативная библиотека…");
-                        ExtractNatives(nativePath, nativesRoot);
+                        Download(GetString(native, "url"), nativePath, GetString(native, "sha1"), report, "Нативная библиотека…", cancellationToken, progress);
+                        ExtractNatives(nativePath, nativesRoot, cancellationToken);
                     }
                 }
             }
@@ -101,7 +117,7 @@ namespace PotatoLauncher.Services
             {
                 var assetIndex = GetObject(meta, "assetIndex");
                 string indexPath = SafeCombine(Path.Combine(assetsRoot, "indexes"), assetIndexId + ".json");
-                Download(GetString(assetIndex, "url"), indexPath, GetString(assetIndex, "sha1"), report, "Загрузка индекса ресурсов…");
+                Download(GetString(assetIndex, "url"), indexPath, GetString(assetIndex, "sha1"), report, "Загрузка индекса ресурсов…", cancellationToken, progress);
                 var index = ReadJson(indexPath);
                 var objects = GetObject(index, "objects");
                 if (objects != null)
@@ -112,18 +128,20 @@ namespace PotatoLauncher.Services
                         .GroupBy(pair => GetString(pair.Value as Dictionary<string, object>, "hash"))
                         .Where(group => !string.IsNullOrEmpty(group.Key))
                         .Select(group => group.First());
-                    Parallel.ForEach(uniqueAssets, new ParallelOptions { MaxDegreeOfParallelism = 3 }, pair =>
+                    Parallel.ForEach(uniqueAssets, new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = cancellationToken }, pair =>
                     {
+                        cancellationToken.ThrowIfCancellationRequested();
                         var item = pair.Value as Dictionary<string, object>;
                         if (item == null) return;
                         string hash = GetString(item, "hash");
                         if (!IsSha1(hash)) throw new InvalidDataException("Индекс ресурсов содержит некорректный SHA-1: " + pair.Key);
                         string objectPath = Path.Combine(assetsRoot, "objects", hash.Substring(0, 2), hash);
-                        Download("https://resources.download.minecraft.net/" + hash.Substring(0, 2) + "/" + hash, objectPath, hash, report, "Ресурс: " + pair.Key);
+                        Download("https://resources.download.minecraft.net/" + hash.Substring(0, 2) + "/" + hash, objectPath, hash, report, "Ресурс: " + pair.Key, cancellationToken, progress);
                     });
                 }
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             string markerTemporary = installMarker + "." + Guid.NewGuid().ToString("N") + ".tmp";
             File.WriteAllText(markerTemporary, Json.Serialize(new Dictionary<string, object>
             {
@@ -231,7 +249,7 @@ namespace PotatoLauncher.Services
             return allowed;
         }
 
-        private static void ExtractNatives(string zipPath, string destination)
+        private static void ExtractNatives(string zipPath, string destination, CancellationToken cancellationToken)
         {
             const int maxEntries = 10000;
             const long maxExpandedBytes = 256L * 1024L * 1024L;
@@ -247,6 +265,7 @@ namespace PotatoLauncher.Services
 
                 foreach (var entry in archive.Entries)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (entry.FullName.StartsWith("META-INF/", StringComparison.OrdinalIgnoreCase) ||
                         entry.FullName.EndsWith("/", StringComparison.Ordinal)) continue;
 
@@ -273,7 +292,8 @@ namespace PotatoLauncher.Services
             }
         }
 
-        private static void Download(string url, string path, string sha1, Action<string> report, string message)
+        private static void Download(string url, string path, string sha1, Action<string> report, string message,
+            CancellationToken cancellationToken, Action<InstallProgress> progress)
         {
             Uri downloadUri;
             if (!Uri.TryCreate(url, UriKind.Absolute, out downloadUri) || downloadUri.Scheme != Uri.UriSchemeHttps)
@@ -282,14 +302,42 @@ namespace PotatoLauncher.Services
                 throw new InvalidDataException("Метаданные содержат некорректную контрольную сумму SHA-1 для " + Path.GetFileName(path) + ".");
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             if (File.Exists(path) && !string.IsNullOrEmpty(sha1) && Hash(path).Equals(sha1, StringComparison.OrdinalIgnoreCase)) return;
+            cancellationToken.ThrowIfCancellationRequested();
             report(message);
             string temporary = path + "." + Guid.NewGuid().ToString("N") + ".potato-download";
             try
             {
-                if (File.Exists(temporary)) File.Delete(temporary);
-                DownloadHttpsToFile(downloadUri, temporary);
-                if (!string.IsNullOrEmpty(sha1) && !Hash(temporary).Equals(sha1, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("Проверка SHA-1 не пройдена: " + Path.GetFileName(path));
+                Exception lastError = null;
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
+                    {
+                        if (File.Exists(temporary)) File.Delete(temporary);
+                        DownloadHttpsToFile(downloadUri, temporary, cancellationToken, message, progress);
+                        if (!string.IsNullOrEmpty(sha1) && !Hash(temporary).Equals(sha1, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException("Проверка SHA-1 не пройдена: " + Path.GetFileName(path));
+                        lastError = null;
+                        break;
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (InvalidDataException) { throw; }
+                    catch (WebException ex)
+                    {
+                        lastError = ex;
+                        var response = ex.Response as HttpWebResponse;
+                        int status = response == null ? 0 : (int)response.StatusCode;
+                        if (status != 0 && status != 408 && status != 429 && status < 500) throw;
+                    }
+                    catch (IOException ex) { lastError = ex; }
+                    if (attempt < 2)
+                    {
+                        cancellationToken.WaitHandle.WaitOne(TimeSpan.FromSeconds(1 << attempt));
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
+                }
+                if (lastError != null) throw new IOException("Не удалось загрузить файл после трёх попыток: " + Path.GetFileName(path), lastError);
+                cancellationToken.ThrowIfCancellationRequested();
                 if (File.Exists(path)) File.Replace(temporary, path, null);
                 else File.Move(temporary, path);
             }
@@ -299,9 +347,10 @@ namespace PotatoLauncher.Services
             }
         }
 
-        private static Dictionary<string, object> GetCachedManifest()
+        private static Dictionary<string, object> GetCachedManifest(CancellationToken cancellationToken)
         {
             string cacheDirectory = Path.Combine(AppPaths.Root, "cache");
+            cancellationToken.ThrowIfCancellationRequested();
             Directory.CreateDirectory(cacheDirectory);
             string cachePath = Path.Combine(cacheDirectory, "version_manifest_v2.json");
             if (File.Exists(cachePath) && DateTime.UtcNow - File.GetLastWriteTimeUtc(cachePath) < TimeSpan.FromHours(6))
@@ -320,7 +369,7 @@ namespace PotatoLauncher.Services
             string temporary = cachePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                DownloadHttpsToFile(uri, temporary);
+                DownloadHttpsToFile(uri, temporary, cancellationToken, "Каталог версий Minecraft", null);
                 var parsed = ReadJson(temporary);
                 ValidateManifest(parsed);
                 if (File.Exists(cachePath)) File.Replace(temporary, cachePath, null);
@@ -383,7 +432,8 @@ namespace PotatoLauncher.Services
                    string.Equals(uri.Host, "launchermeta.mojang.com", StringComparison.OrdinalIgnoreCase);
         }
 
-        private static void DownloadHttpsToFile(Uri uri, string destination)
+        private static void DownloadHttpsToFile(Uri uri, string destination, CancellationToken cancellationToken,
+            string message, Action<InstallProgress> progress)
         {
             var request = (HttpWebRequest)WebRequest.Create(uri);
             request.UserAgent = "PotatoLauncher/0.60.0";
@@ -391,6 +441,7 @@ namespace PotatoLauncher.Services
             request.MaximumAutomaticRedirections = 5;
             request.Timeout = 30000;
             request.ReadWriteTimeout = 30000;
+            using (cancellationToken.Register(() => { try { request.Abort(); } catch { } }))
             using (var response = (HttpWebResponse)request.GetResponse())
             {
                 if (response.ResponseUri == null || response.ResponseUri.Scheme != Uri.UriSchemeHttps)
@@ -400,7 +451,16 @@ namespace PotatoLauncher.Services
                 {
                     byte[] buffer = new byte[81920];
                     int read;
-                    while ((read = input.Read(buffer, 0, buffer.Length)) > 0) output.Write(buffer, 0, read);
+                    long received = 0;
+                    long total = response.ContentLength;
+                    while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        output.Write(buffer, 0, read);
+                        received += read;
+                        if (progress != null && !string.IsNullOrEmpty(message))
+                            progress(new InstallProgress { Message = message, BytesReceived = received, TotalBytes = total });
+                    }
                     output.Flush();
                 }
             }
