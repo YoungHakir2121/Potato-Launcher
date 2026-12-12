@@ -439,8 +439,15 @@ namespace PotatoLauncher
 
         private async void Install_Click(object sender, RoutedEventArgs e)
         {
-            string root = SelectedGameRoot();
-            string version = SelectedInstanceVersion();
+            string root;
+            string version;
+            try { root = SelectedGameRoot(); version = SelectedInstanceVersion(); }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Не удалось прочитать выбранный экземпляр: " + ex.Message,
+                    "Ошибка экземпляра", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
             if (string.IsNullOrWhiteSpace(root))
             {
                 MessageBox.Show("Укажи папку игры.", "Установка", MessageBoxButton.OK, MessageBoxImage.Warning);
