@@ -320,11 +320,7 @@ namespace PotatoLauncher.Services
             string temporary = cachePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                using (var client = new WebClient())
-                {
-                    client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.60.0";
-                    client.DownloadFile(uri, temporary);
-                }
+                DownloadHttpsToFile(uri, temporary);
                 var parsed = ReadJson(temporary);
                 ValidateManifest(parsed);
                 if (File.Exists(cachePath)) File.Replace(temporary, cachePath, null);
