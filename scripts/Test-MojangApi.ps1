@@ -49,8 +49,8 @@ foreach ($entry in $targets) {
         throw "Client download descriptor is incomplete for $($entry.id)"
     }
     if ($meta.assetIndex) {
-        if ($meta.assetIndex.url -notmatch '^https://' -or $meta.assetIndex.sha1 -notmatch '^[0-9a-fA-F]{40}\z' -or
-            $meta.assetIndex.id -notmatch '^[A-Za-z0-9._-]{1,64}\z') {
+        $assetIndexInvalid = ($meta.assetIndex.url -notmatch '^https://') -or ($meta.assetIndex.sha1 -notmatch '^[0-9a-fA-F]{40}\z') -or ($meta.assetIndex.id -notmatch '^[A-Za-z0-9._-]{1,64}\z')
+        if ($assetIndexInvalid) {
             throw "Asset index descriptor is invalid for $($entry.id)"
         }
         $indexResponse = Invoke-WebRequest -Uri $meta.assetIndex.url -UseBasicParsing -TimeoutSec 30
@@ -72,8 +72,8 @@ foreach ($entry in $targets) {
     foreach ($library in $meta.libraries) {
         if ($library.downloads.artifact) {
             $artifact = $library.downloads.artifact
-            if ($artifact.url -notmatch '^https://' -or $artifact.path -match '(^/|(^|/)\.\.?(/|$)|\\)' -or
-                $artifact.sha1 -notmatch '^[0-9a-fA-F]{40}\z') {
+            $artifactInvalid = ($artifact.url -notmatch '^https://') -or ($artifact.path -match '(^/|(^|/)\.\.?(/|$)|\\)') -or ($artifact.sha1 -notmatch '^[0-9a-fA-F]{40}\z')
+            if ($artifactInvalid) {
                 throw "Invalid library artifact descriptor in $($entry.id): $($library.name)"
             }
         }
