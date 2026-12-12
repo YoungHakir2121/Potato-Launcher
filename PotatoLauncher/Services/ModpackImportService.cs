@@ -79,15 +79,34 @@ namespace PotatoLauncher.Services
                 string url = Convert.ToString(downloads[0]);
                 string target = SafeTarget(dest, path);
                 Directory.CreateDirectory(Path.GetDirectoryName(target));
-                if (!File.Exists(target))
-                {
-                    report("Загрузка файла сборки: " + Path.GetFileName(path));
-                    using (var wc = new WebClient()) { wc.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.8.0"; wc.DownloadFile(url, target); }
-                }
                 var hashes = GetObject(fileObject, "hashes");
                 string sha1 = GetString(hashes, "sha1");
-                if (!string.IsNullOrEmpty(sha1) && !Hash(target).Equals(sha1, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("Хэш файла сборки не совпал: " + path);
+                string sha512 = GetString(hashes, "sha512");
+                if (string.IsNullOrEmpty(sha1) && string.IsNullOrEmpty(sha512))
+                    throw new InvalidDataException("Файл сборки не содержит SHA-1/SHA-512: " + path);
+                Uri downloadUri;
+                if (!Uri.TryCreate(url, UriKind.Absolute, out downloadUri) || downloadUri.Scheme != Uri.UriSchemeHttps)
+                    throw new InvalidDataException("Разрешены только HTTPS-ссылки модпака: " + path);
+                bool validExisting = File.Exists(target) &&
+                    (!string.IsNullOrEmpty(sha1) ? Hash(target, false).Equals(sha1, StringComparison.OrdinalIgnoreCase) :
+                    Hash(target, true).Equals(sha512, StringComparison.OrdinalIgnoreCase));
+                if (!validExisting)
+                {
+                    report("Загрузка и проверка файла сборки: " + Path.GetFileName(path));
+                    string temporary = target + ".potato-download";
+                    try
+                    {
+                        if (File.Exists(temporary)) File.Delete(temporary);
+                        using (var wc = new WebClient()) { wc.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.10.1"; wc.DownloadFile(downloadUri, temporary); }
+                        bool valid = !string.IsNullOrEmpty(sha1)
+                            ? Hash(temporary, false).Equals(sha1, StringComparison.OrdinalIgnoreCase)
+                            : Hash(temporary, true).Equals(sha512, StringComparison.OrdinalIgnoreCase);
+                        if (!valid) throw new InvalidDataException("Хэш файла сборки не совпал: " + path);
+                        if (File.Exists(target)) File.Replace(temporary, target, null);
+                        else File.Move(temporary, target);
+                    }
+                    finally { if (File.Exists(temporary)) try { File.Delete(temporary); } catch { } }
+                }
                 downloaded++;
             }
             int overrides = ExtractPrefix(zip, "overrides/", dest);
@@ -163,9 +182,11 @@ namespace PotatoLauncher.Services
             foreach (char c in Path.GetInvalidFileNameChars()) value = value.Replace(c, '_');
             return (value ?? "").Trim().Trim('.');
         }
-        private static string Hash(string path)
+        private static string Hash(string path, bool sha512)
         {
-            using (var sha = SHA1.Create()) using (var stream = File.OpenRead(path)) return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+            using (var algorithm = sha512 ? (HashAlgorithm)SHA512.Create() : SHA1.Create())
+            using (var stream = File.OpenRead(path))
+                return BitConverter.ToString(algorithm.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
         }
         private static Dictionary<string, object> GetObject(Dictionary<string, object> d, string key) { object v; return d != null && d.TryGetValue(key, out v) ? v as Dictionary<string, object> : null; }
         private static string GetString(Dictionary<string, object> d, string key) { object v; return d != null && d.TryGetValue(key, out v) && v != null ? Convert.ToString(v) : ""; }
