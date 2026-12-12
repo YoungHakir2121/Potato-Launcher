@@ -165,7 +165,7 @@ namespace PotatoLauncher
         {
             var item = InstanceBox.SelectedItem as ComboBoxItem;
             string instance = item == null ? "" : Convert.ToString(item.Tag);
-            if (!string.IsNullOrWhiteSpace(instance)) return Path.Combine(InstancesRoot, instance);
+            if (!string.IsNullOrWhiteSpace(instance)) return GetSelectedInstanceDirectory();
             return GameDirectoryBox.Text;
         }
 
@@ -180,8 +180,9 @@ namespace PotatoLauncher
             if (!File.Exists(info)) throw new FileNotFoundException("Не найден манифест выбранного экземпляра.", info);
             var data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(info));
             object version;
-            string id = data != null && data.TryGetValue("minecraftVersion", out version)
-                ? Convert.ToString(version) : SelectedVersionId();
+            if (data == null || !data.TryGetValue("minecraftVersion", out version))
+                throw new InvalidDataException("Манифест экземпляра не содержит версию Minecraft.");
+            string id = Convert.ToString(version);
             EnsureSafeVersionId(id);
             return id;
         }
@@ -731,6 +732,7 @@ namespace PotatoLauncher
                 string profileJson = Path.Combine(gameRoot, "versions", launchVersionId, launchVersionId + ".json");
                 if (!File.Exists(profileJson)) throw new FileNotFoundException("Профиль версии не найден. Сначала установи Minecraft и загрузчик.", profileJson);
                 var profile = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(profileJson));
+                if (profile == null) throw new InvalidDataException("JSON профиля Minecraft повреждён или пуст.");
                 bool modern = profile.ContainsKey("arguments") || profile.ContainsKey("inheritsFrom");
                 if (modern)
                 {
