@@ -356,11 +356,11 @@ namespace PotatoLauncher
         {
             try
             {
-                var versionItem = VersionBox.SelectedItem as ComboBoxItem;
                 var profileItem = GraphicsProfileBox.SelectedItem as ComboBoxItem;
-                string version = versionItem == null ? "b1.7.3" : Convert.ToString(versionItem.Tag);
+                string version = SelectedInstanceVersion();
+                string gameRoot = SelectedGameRoot();
                 string profile = profileItem == null ? "max" : Convert.ToString(profileItem.Tag);
-                GraphicsPatchResult result = LegacyGraphicsPatchService.Apply(GameDirectoryBox.Text, version, profile);
+                GraphicsPatchResult result = LegacyGraphicsPatchService.Apply(gameRoot, version, profile);
 
                 _settings.SelectedVersion = version;
                 _settings.GraphicsProfile = profile;
