@@ -408,9 +408,14 @@ namespace PotatoLauncher
                         {
                             InstallProgressBar.IsIndeterminate = false;
                             InstallProgressBar.Value = Math.Min(100.0, progress.BytesReceived * 100.0 / progress.TotalBytes);
+                            double speed = progress.BytesPerSecond;
+                            string speedText = speed > 0 ? (speed / 1048576.0).ToString("0.0") + " МБ/с" : "— МБ/с";
+                            string etaText = speed > 0
+                                ? " · осталось " + TimeSpan.FromSeconds(Math.Max(0, (progress.TotalBytes - progress.BytesReceived) / speed)).ToString(@"m\:ss")
+                                : "";
                             StatusText.Text = progress.Message + "  " +
                                 (progress.BytesReceived / 1048576.0).ToString("0.0") + " / " +
-                                (progress.TotalBytes / 1048576.0).ToString("0.0") + " МБ";
+                                (progress.TotalBytes / 1048576.0).ToString("0.0") + " МБ · " + speedText + etaText;
                         }
                         else InstallProgressBar.IsIndeterminate = true;
                     }))));
