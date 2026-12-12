@@ -33,7 +33,7 @@ namespace PotatoLauncher
             foreach (ComboBoxItem item in MemoryBox.Items)
                 if (Convert.ToInt32(item.Tag) == _settings.MemoryMb) MemoryBox.SelectedItem = item;
             if (MemoryBox.SelectedItem == null) SelectComboByTag(MemoryBox, "768");
-            HardwareStatus.Text = "Intel Celeron N2840 • Intel HD Graphics (Bay Trail) • 4 ГБ RAM • Windows 10";
+            HardwareStatus.Text = HardwareDiagnosticsService.GetSummary();
             StatusText.Text = AppPaths.IsPortable ? "Портативный режим: данные хранятся рядом с лаунчером." : "Обычный режим: данные хранятся в профиле Windows (портативная папка недоступна).";
             JavaHint.Text = JavaService.GetArchitectureHint() + " Для Beta 1.7.3 начни с Java 8.";
 
