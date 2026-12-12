@@ -28,7 +28,7 @@ namespace PotatoLauncher.Services
                 try
                 {
                     var request = (HttpWebRequest)WebRequest.Create(uri);
-                    request.UserAgent = "PotatoLauncher/0.60.1";
+                    request.UserAgent = "PotatoLauncher/0.61.0";
                     request.Timeout = TimeoutMs;
                     request.ReadWriteTimeout = TimeoutMs;
                     request.AllowAutoRedirect = true;
@@ -82,7 +82,7 @@ namespace PotatoLauncher.Services
                     {
                         if (File.Exists(temporary)) File.Delete(temporary);
                         var request = (HttpWebRequest)WebRequest.Create(uri);
-                        request.UserAgent = "PotatoLauncher/0.60.1";
+                        request.UserAgent = "PotatoLauncher/0.61.0";
                         request.Timeout = TimeoutMs;
                         request.ReadWriteTimeout = TimeoutMs;
                         request.AllowAutoRedirect = true;
