@@ -308,7 +308,7 @@ namespace PotatoLauncher
             catch (Exception ex)
             {
                 StatusText.Text = "Ошибка установки Java: " + ex.Message;
-                MessageBox.Show("Не удалось установить Java 8.\n\n" + ex.Message +
+                MessageBox.Show("Не удалось установить Java " + major + ".\n\n" + ex.Message +
                     "\n\nПроверь подключение к интернету и доступность api.adoptium.net.",
                     "Установка Java", MessageBoxButton.OK, MessageBoxImage.Error);
             }
