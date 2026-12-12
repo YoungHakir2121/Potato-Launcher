@@ -263,14 +263,33 @@ namespace PotatoLauncher.Services
 
         private static void ExtractNativeJar(string jar, string destination, List<object> excludes)
         {
+            const int maxEntries = 10000;
+            const long maxEntryBytes = 64L * 1024L * 1024L;
+            const long maxExpandedBytes = 256L * 1024L * 1024L;
+            long expanded = 0;
+            Directory.CreateDirectory(destination);
             using (var zip = ZipFile.OpenRead(jar))
             {
+                if (zip.Entries.Count > maxEntries)
+                    throw new InvalidDataException("Архив нативных библиотек содержит слишком много файлов.");
                 foreach (var entry in zip.Entries)
                 {
-                    if (entry.FullName.EndsWith("/")) continue;
+                    if (entry.FullName.EndsWith("/", StringComparison.Ordinal)) continue;
                     if (excludes.Any(x => entry.FullName.StartsWith(Convert.ToString(x), StringComparison.OrdinalIgnoreCase))) continue;
-                    string name = Path.GetFileName(entry.FullName); if (string.IsNullOrEmpty(name)) continue;
-                    string target = Path.Combine(destination, name); entry.ExtractToFile(target, true);
+                    if (entry.Length < 0 || entry.Length > maxEntryBytes)
+                        throw new InvalidDataException("Файл в архиве нативных библиотек превышает лимит 64 МБ.");
+                    expanded += entry.Length;
+                    if (expanded > maxExpandedBytes)
+                        throw new InvalidDataException("Распакованный размер нативных библиотек превышает лимит 256 МБ.");
+                    int unixType = (entry.ExternalAttributes >> 16) & 0xF000;
+                    if (unixType == 0xA000)
+                        throw new InvalidDataException("Символические ссылки в архиве нативных библиотек запрещены.");
+                    string name = Path.GetFileName(entry.FullName);
+                    if (string.IsNullOrWhiteSpace(name) || name == "." || name == ".." ||
+                        name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                        throw new InvalidDataException("Архив нативных библиотек содержит недопустимое имя файла.");
+                    string target = SafeCombine(destination, name);
+                    entry.ExtractToFile(target, true);
                 }
             }
         }
