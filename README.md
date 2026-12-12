@@ -1,16 +1,18 @@
-# Potato Launcher 0.40.0
+# Potato Launcher 0.50.0
 
-**Installation Engine update** focused on safer, repeatable Minecraft installs.
+**Installer hardening update** focused on validating download metadata and safely extracting native libraries.
 
-## What's new in 0.40.0
+## What's new in 0.50.0
 
-- Cache Mojang's official version manifest for six hours instead of fetching it on every installation.
+- Keep Mojang's official version manifest cached for six hours instead of fetching it on every installation.
 - Validate version IDs and keep metadata-provided library paths inside the selected game directory.
 - Use unique temporary download files to avoid collisions between interrupted or concurrent downloads.
 - Re-check cached asset objects against their SHA-1 instead of trusting file existence.
 - Remove the install-complete marker before a repair/install attempt and write a fresh marker atomically only after the required stages finish.
 - Keep HTTPS-only downloads and verify supplied SHA-1 hashes before replacing destination files.
-- Update Windows installer, portable package and assembly version to 0.40.0.
+- Limit native archive extraction to 10,000 entries, 64 MB per file and 256 MB total; reject symbolic links and unsafe filenames.
+- Reject malformed SHA-1 values supplied by download metadata before starting a download.
+- Update Windows installer, portable package and assembly version to 0.50.0.
 
 ## Features
 
@@ -33,9 +35,9 @@ Run `build-installer.bat` to build the application and installer, or `build-port
 
 ## GitHub Actions
 
-Push a tag named `v0.40.0` to build and publish:
-- `PotatoLauncher-0.40.0-Portable.zip`
-- `PotatoLauncher-Setup-0.40.0.exe`
+Push a tag named `v0.50.0` to build and publish:
+- `PotatoLauncher-0.50.0-Portable.zip`
+- `PotatoLauncher-Setup-0.50.0.exe`
 
 Branch builds upload Windows packages as workflow artifacts.
 
@@ -60,5 +62,5 @@ Branch builds upload Windows packages as workflow artifacts.
 
 - Microsoft account authentication is not implemented.
 - NeoForge and Quilt installation are not included.
-- Cancellation, granular byte-level progress and automated installer tests are still planned.
+- Cancellation, granular byte-level progress, stage-level retry and automated installer tests are still planned.
 - The launcher has not been validated on every Windows version or every historical Minecraft build. CI build success does not replace real launch testing on target PCs.
