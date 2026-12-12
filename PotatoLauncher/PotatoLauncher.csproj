@@ -38,6 +38,9 @@
     <Compile Include="Services\LegacyGraphicsPatchService.cs" />
     <Compile Include="Services\LegacyInstallerService.cs" />
     <Compile Include="Services\NetworkDownloadService.cs" />
+    <Compile Include="Services\LaunchRuleEvaluator.cs" />
+    <Compile Include="Services\ProcessArgumentEscaping.cs" />
+    <Compile Include="Services\LauncherLogService.cs" />
     <Compile Include="Services\ModernLaunchService.cs" />
     <Compile Include="Services\JavaInstallerService.cs" />
     <Compile Include="Services\HardwareDiagnosticsService.cs" />
