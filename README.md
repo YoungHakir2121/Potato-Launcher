@@ -7,10 +7,15 @@
 - Validate the official Mojang version manifest v2 before using or caching it: unique safe version IDs, official metadata hosts, and valid SHA-1 fingerprints.
 - Verify that downloaded per-version JSON matches the selected version ID and the SHA-1 advertised by the manifest.
 - Validate client and asset-index descriptors before installation.
+- Cancel installations from the UI; active HTTP requests are aborted and temporary downloads are cleaned.
+- Display per-file download progress, transfer speed and estimated remaining time when the server reports a content length.
+- Retry transient network failures up to three times with increasing delays; permanent HTTP errors and checksum mismatches are not silently retried.
+- Reuse already downloaded files only after SHA-1 verification; invalid or missing files are fetched again, so running Install also repairs a damaged installation.
+- Harden modern launch library paths, HTTPS redirects and native archive extraction limits.
 - Check operating-system, architecture and version conditions in legacy library rules.
 - Follow HTTPS redirects only; reject a redirect that downgrades a download to HTTP.
-- Add a live CI smoke test against Mojang's manifest, the current release metadata and historical Beta 1.7.3 metadata.
-- Generate SHA-256 checksums for release packages.
+- Add a live CI smoke test against Mojang's manifest, current release and historical Beta 1.7.3 metadata, including asset-index hashes and representative library descriptors.
+- Generate SHA-256 checksums for release packages and publish `SHA256SUMS.txt` with tagged releases.
 - Keep the launcher lightweight and compatible with the existing WPF/.NET Framework 4.8 target.
 
 ## Features
