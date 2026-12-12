@@ -74,7 +74,7 @@ public sealed class MinecraftInstallService
         var classPath = new List<string>();
         var nativeArchives = new List<(string Path, JsonElement Library)>();
 
-        foreach (var metadata in chain.Reverse())
+        foreach (var metadata in chain.AsEnumerable().Reverse())
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -594,7 +594,7 @@ public sealed class MinecraftInstallService
 
         var jvm = new List<string>();
         var game = new List<string>();
-        foreach (var metadata in chain.Reverse())
+        foreach (var metadata in chain.AsEnumerable().Reverse())
         {
             var args = GetObject(metadata.Root, "arguments");
             if (args is not null)
