@@ -95,7 +95,7 @@ namespace PotatoLauncher.Services
             if (!string.IsNullOrEmpty(assetIndexId))
             {
                 var assetIndex = GetObject(meta, "assetIndex");
-                string indexPath = Path.Combine(assetsRoot, "indexes", assetIndexId + ".json");
+                string indexPath = SafeCombine(Path.Combine(assetsRoot, "indexes"), assetIndexId + ".json");
                 Download(GetString(assetIndex, "url"), indexPath, GetString(assetIndex, "sha1"), report, "Загрузка индекса ресурсов…");
                 var index = ReadJson(indexPath);
                 var objects = GetObject(index, "objects");
@@ -112,7 +112,7 @@ namespace PotatoLauncher.Services
                         var item = pair.Value as Dictionary<string, object>;
                         if (item == null) return;
                         string hash = GetString(item, "hash");
-                        if (hash.Length < 2) return;
+                        if (!IsSha1(hash)) throw new InvalidDataException("Индекс ресурсов содержит некорректный SHA-1: " + pair.Key);
                         string objectPath = Path.Combine(assetsRoot, "objects", hash.Substring(0, 2), hash);
                         Download("https://resources.download.minecraft.net/" + hash.Substring(0, 2) + "/" + hash, objectPath, hash, report, "Ресурс: " + pair.Key);
                     });
@@ -297,6 +297,12 @@ namespace PotatoLauncher.Services
             string fullPath = Path.GetFullPath(path);
             if (!fullPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Путь установки выходит за пределы папки игры.");
+        }
+
+        private static bool IsSha1(string value)
+        {
+            return !string.IsNullOrEmpty(value) && value.Length == 40 &&
+                value.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'));
         }
 
         private static string Hash(string path)
