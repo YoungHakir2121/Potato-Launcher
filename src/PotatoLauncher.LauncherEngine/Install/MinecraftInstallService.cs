@@ -486,7 +486,7 @@ public sealed class MinecraftInstallService
     private static bool GlobMatch(string value, string pattern)
     {
         var regex = "^" + System.Text.RegularExpressions.Regex.Escape(pattern)
-            .Replace("\\\\*", ".*").Replace("\\\\?", ".") + "$";
+            .Replace("\\*", ".*").Replace("\\?", ".") + "$";
         return System.Text.RegularExpressions.Regex.IsMatch(
             value, regex, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
     }
@@ -749,7 +749,7 @@ public sealed class MinecraftInstallService
             }
 
             var output = errorTask.GetAwaiter().GetResult() + outputTask.GetAwaiter().GetResult();
-            var match = System.Text.RegularExpressions.Regex.Match(output, "version \\"(?<number>[^\\"]+)\\"");
+            var match = System.Text.RegularExpressions.Regex.Match(output, "version \"(?<number>[^\"]+)\"");
             if (!match.Success)
                 return 0;
 
@@ -787,7 +787,7 @@ public sealed class MinecraftInstallService
 
     private static string SafeCombine(string root, string relative)
     {
-        relative = relative.Replace('/', Path.DirectorySeparatorChar).Replace('\\\\', Path.DirectorySeparatorChar);
+        relative = relative.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
         if (Path.IsPathRooted(relative))
             throw new InvalidDataException("Метаданные содержат абсолютный путь.");
 
