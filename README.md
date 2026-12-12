@@ -1,28 +1,38 @@
-# Potato Launcher 0.50.0
+# Potato Launcher 0.60.0
 
-**Installer hardening update** focused on validating download metadata and safely extracting native libraries.
+**Mojang metadata validation and installation reliability update.**
 
-## What's new in 0.50.0
+## What's new in 0.60.0
 
-- Keep Mojang's official version manifest cached for six hours instead of fetching it on every installation.
-- Validate version IDs and keep metadata-provided library paths inside the selected game directory.
-- Use unique temporary download files to avoid collisions between interrupted or concurrent downloads.
-- Re-check cached asset objects against their SHA-1 instead of trusting file existence.
-- Remove the install-complete marker before a repair/install attempt and write a fresh marker atomically only after the required stages finish.
-- Keep HTTPS-only downloads and verify supplied SHA-1 hashes before replacing destination files.
-- Limit native archive extraction to 10,000 entries, 64 MB per file and 256 MB total; reject symbolic links and unsafe filenames.
-- Reject malformed SHA-1 values supplied by download metadata before starting a download.
-- Update Windows installer, portable package and assembly version to 0.50.0.
+- Validate the official Mojang version manifest v2 before using or caching it: unique safe version IDs, official metadata hosts, and valid SHA-1 fingerprints.
+- Verify that downloaded per-version JSON matches the selected version ID and the SHA-1 advertised by the manifest.
+- Validate client and asset-index descriptors before installation.
+- Check operating-system, architecture and version conditions in legacy library rules.
+- Follow HTTPS redirects only; reject a redirect that downgrades a download to HTTP.
+- Add a live CI smoke test against Mojang's manifest, the current release metadata and historical Beta 1.7.3 metadata.
+- Generate SHA-256 checksums for release packages.
+- Keep the launcher lightweight and compatible with the existing WPF/.NET Framework 4.8 target.
 
 ## Features
 
 - WPF launcher targeting .NET Framework 4.8.
 - Local offline profiles (not Microsoft authentication).
-- Historical version selection using Mojang's official metadata catalog.
+- Historical version selection using Mojang's official version metadata catalog.
 - Legacy client, library, native and asset installation.
 - Local Java runtime slots for Java 8, 17 and 21.
 - Separate game instances and modpack import.
 - Portable mode.
+
+## Mojang API and download sources
+
+The launcher uses Mojang's official Java Edition version manifest:
+
+- `https://piston-meta.mojang.com/mc/game/version_manifest_v2.json`
+- The manifest provides per-version JSON URLs and SHA-1 checksums.
+- Version JSON provides client, library and asset-index descriptors.
+- Asset objects are downloaded from `https://resources.download.minecraft.net/<first-two-sha1>/<sha1>`.
+
+The CI smoke test checks the live manifest, verifies metadata SHA-1 values, checks the current release and Beta 1.7.3 descriptors, and fails the build if the expected API structure changes. This test validates API availability/schema, not a complete in-game launch.
 
 ## Build on Windows
 
@@ -35,11 +45,12 @@ Run `build-installer.bat` to build the application and installer, or `build-port
 
 ## GitHub Actions
 
-Push a tag named `v0.50.0` to build and publish:
-- `PotatoLauncher-0.50.0-Portable.zip`
-- `PotatoLauncher-Setup-0.50.0.exe`
+Push a tag named `v0.60.0` to build and publish:
+- `PotatoLauncher-0.60.0-Portable.zip`
+- `PotatoLauncher-Setup-0.60.0.exe`
+- `SHA256SUMS.txt`
 
-Branch builds upload Windows packages as workflow artifacts.
+Branch builds upload Windows packages and checksums as workflow artifacts. The CI job checks Mojang's live metadata API before compiling.
 
 ## Compatibility notes
 
@@ -53,14 +64,15 @@ Branch builds upload Windows packages as workflow artifacts.
 
 ## Security
 
-- Network downloads use HTTPS.
-- Files are checked against metadata hashes when supplied.
-- Hash verification confirms integrity against the supplied metadata; it is not antivirus scanning.
+- Network downloads use HTTPS and reject HTTPS-to-HTTP redirects.
+- Version metadata is checked against Mojang's manifest SHA-1.
+- Downloaded files are checked against metadata hashes when supplied.
+- Hash verification confirms integrity against supplied metadata; it is not antivirus scanning.
 - Modpack ZIP imports enforce entry-count and expanded-size limits and validate extraction paths.
 
 ## Current limitations
 
 - Microsoft account authentication is not implemented.
 - NeoForge and Quilt installation are not included.
-- Cancellation, granular byte-level progress, stage-level retry and automated installer tests are still planned.
-- The launcher has not been validated on every Windows version or every historical Minecraft build. CI build success does not replace real launch testing on target PCs.
+- Installation cancellation, granular byte-level progress, safe resume and automated installer unit tests are still planned.
+- The launcher has not been validated on every Windows version or every historical Minecraft build. CI API and build checks do not replace real launch testing on target PCs.
