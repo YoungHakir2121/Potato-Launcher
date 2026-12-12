@@ -33,7 +33,7 @@ namespace PotatoLauncher
                 : _settings.GameDirectory;
             SelectComboByTag(VersionBox, string.IsNullOrWhiteSpace(_settings.SelectedVersion) ? "b1.7.3" : _settings.SelectedVersion);
             SelectComboByTag(GraphicsProfileBox, string.IsNullOrWhiteSpace(_settings.GraphicsProfile) ? "max" : _settings.GraphicsProfile);
-            SelectComboByTag(JavaMajorBox, (_settings.PreferredJavaMajor == 17 || _settings.PreferredJavaMajor == 21 ? _settings.PreferredJavaMajor : 8).ToString());
+            SelectComboByTag(JavaMajorBox, (_settings.PreferredJavaMajor == 17 || _settings.PreferredJavaMajor == 21 || _settings.PreferredJavaMajor == 25 ? _settings.PreferredJavaMajor : 8).ToString());
             foreach (ComboBoxItem item in MemoryBox.Items)
                 if (Convert.ToInt32(item.Tag) == _settings.MemoryMb) MemoryBox.SelectedItem = item;
             if (MemoryBox.SelectedItem == null) SelectComboByTag(MemoryBox, "768");
@@ -120,6 +120,7 @@ namespace PotatoLauncher
             if (major == 8) return _settings.Java8Path ?? "";
             if (major == 17) return _settings.Java17Path ?? "";
             if (major == 21) return _settings.Java21Path ?? "";
+            if (major == 25) return _settings.Java25Path ?? "";
             return "";
         }
 
@@ -298,6 +299,7 @@ namespace PotatoLauncher
                 if (major == 8) _settings.Java8Path = installed;
                 if (major == 17) _settings.Java17Path = installed;
                 if (major == 21) _settings.Java21Path = installed;
+                if (major == 25) _settings.Java25Path = installed;
                 SettingsService.Save(_settings);
                 UpdateJavaStatus();
                 StatusText.Text = "Java " + major + " установлена и выбрана для запуска.";
@@ -575,10 +577,13 @@ namespace PotatoLauncher
                     int selectedJavaMajor = JavaService.GetMajorVersion(_javaPath);
                     if (selectedJavaMajor < requiredJava)
                     {
-                        string suitable = requiredJava <= 8 ? _settings.Java8Path :
-                            (requiredJava <= 17 ? _settings.Java17Path : _settings.Java21Path);
+                        if (requiredJava > 25)
+                            throw new NotSupportedException("Minecraft требует Java " + requiredJava + ", но встроенный установщик лаунчера пока поддерживает Java максимум 25. Установи более новую Java вручную.");
+                        int suitableMajor = requiredJava <= 8 ? 8 : (requiredJava <= 17 ? 17 : (requiredJava <= 21 ? 21 : 25));
+                        string suitable = suitableMajor == 8 ? _settings.Java8Path :
+                            (suitableMajor == 17 ? _settings.Java17Path : (suitableMajor == 21 ? _settings.Java21Path : _settings.Java25Path));
                         if (string.IsNullOrWhiteSpace(suitable) || !File.Exists(suitable))
-                            suitable = JavaService.FindJavaForMajor(requiredJava <= 8 ? 8 : (requiredJava <= 17 ? 17 : 21));
+                            suitable = JavaService.FindJavaForMajor(suitableMajor);
                         if (string.IsNullOrWhiteSpace(suitable) || !File.Exists(suitable))
                             throw new InvalidOperationException("Для этой версии Minecraft требуется Java " + requiredJava + ". Выбери её в списке Java и нажми «Установить выбранную Java».");
                         _javaPath = suitable;
