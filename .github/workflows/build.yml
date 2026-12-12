@@ -17,6 +17,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: potato-launcher-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build Windows app and packages
