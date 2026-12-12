@@ -3,6 +3,7 @@ name: Build Potato Launcher
 on:
   workflow_dispatch:
   push:
+    tags: [ 'v*' ]
     branches: [ main, master ]
     paths:
       - '**.cs'
@@ -13,7 +14,7 @@ on:
       - '.github/workflows/build.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -40,7 +41,7 @@ jobs:
           New-Item -ItemType Directory -Path 'Portable/data' -Force | Out-Null
           Copy-Item 'PotatoLauncher/bin/Release/*' 'Portable/' -Recurse -Force
           Set-Content -Path 'Portable/portable.flag' -Value 'Portable mode enabled'
-          Compress-Archive -Path 'Portable/*' -DestinationPath 'PotatoLauncher-0.10.0-Portable.zip' -Force
+          Compress-Archive -Path 'Portable/*' -DestinationPath 'PotatoLauncher-0.10.1-Portable.zip' -Force
 
       - name: Prepare installer payload
         shell: pwsh
@@ -69,14 +70,24 @@ jobs:
           New-Item -ItemType Directory -Path 'Installer' -Force | Out-Null
           & $iscc 'PotatoLauncher-Setup.iss'
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
-          if (!(Test-Path 'Installer/PotatoLauncher-Setup-0.10.0.exe')) { throw 'Installer EXE was not created.' }
+          if (!(Test-Path 'Installer/PotatoLauncher-Setup-0.10.1.exe')) { throw 'Installer EXE was not created.' }
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: PotatoLauncher-0.10.0-Windows
+          name: PotatoLauncher-0.10.1-Windows
           if-no-files-found: error
           path: |
             PotatoLauncher/bin/Release/PotatoLauncher.exe
-            PotatoLauncher-0.10.0-Portable.zip
-            Installer/PotatoLauncher-Setup-0.10.0.exe
+            PotatoLauncher-0.10.1-Portable.zip
+            Installer/PotatoLauncher-Setup-0.10.1.exe
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Potato Launcher ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            PotatoLauncher-0.10.1-Portable.zip
+            Installer/PotatoLauncher-Setup-0.10.1.exe
