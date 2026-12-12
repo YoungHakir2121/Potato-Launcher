@@ -37,6 +37,7 @@
     <Compile Include="Services\OfflineAccountService.cs" />
     <Compile Include="Services\LegacyGraphicsPatchService.cs" />
     <Compile Include="Services\LegacyInstallerService.cs" />
+    <Compile Include="Services\NetworkDownloadService.cs" />
     <Compile Include="Services\ModernLaunchService.cs" />
     <Compile Include="Services\JavaInstallerService.cs" />
     <Compile Include="Services\HardwareDiagnosticsService.cs" />
