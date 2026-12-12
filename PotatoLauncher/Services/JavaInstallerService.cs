@@ -27,7 +27,7 @@ namespace PotatoLauncher.Services
                 report?.Invoke("Скачивание Java " + major + " " + architecture + " с Eclipse Adoptium…");
                 using (var client = new WebClient())
                 {
-                    client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.20.0";
+                    client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.30.0";
                     client.DownloadFile(url, temp);
                 }
                 report?.Invoke("Распаковка Java " + major + "…");
