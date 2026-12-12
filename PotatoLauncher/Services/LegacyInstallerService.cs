@@ -283,7 +283,7 @@ namespace PotatoLauncher.Services
         {
             if (string.IsNullOrWhiteSpace(relativePath) || Path.IsPathRooted(relativePath))
                 throw new InvalidDataException("Метаданные содержат недопустимый относительный путь.");
-            string normalized = relativePath.Replace('/', Path.DirectorySeparatorChar).Replace('\\\\', Path.DirectorySeparatorChar);
+            string normalized = relativePath.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
             string fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             string fullPath = Path.GetFullPath(Path.Combine(fullRoot, normalized));
             if (!fullPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
