@@ -52,7 +52,7 @@ namespace PotatoLauncher.Services
                 foreach (var lib in List(meta, "libraries"))
                 {
                     var library = lib as Dictionary<string, object>;
-                    if (library == null || !Allowed(library, false)) continue;
+                    if (library == null || !LaunchRuleEvaluator.IsAllowed(library, false)) continue;
                     var downloads = Obj(library, "downloads");
                     var artifact = Obj(downloads, "artifact");
                     {
@@ -102,7 +102,7 @@ namespace PotatoLauncher.Services
 
             var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
-                {"${natives_directory}", nativesRoot}, {"${launcher_name}", "PotatoLauncher"}, {"${launcher_version}", "0.10.1"},
+                {"${natives_directory}", nativesRoot}, {"${launcher_name}", "PotatoLauncher"}, {"${launcher_version}", "0.61.0"},
                 {"${classpath}", string.Join(Path.PathSeparator.ToString(), classpath)}, {"${classpath_separator}", Path.PathSeparator.ToString()},
                 {"${library_directory}", Path.Combine(gameRoot, "libraries")}, {"${version_name}", Get(top, "id")},
                 {"${game_directory}", gameRoot}, {"${assets_root}", assetsRoot}, {"${assets_index_name}", assetIndex},
@@ -127,12 +127,14 @@ namespace PotatoLauncher.Services
                 if (string.IsNullOrEmpty(old)) old = Get(baseMeta, "minecraftArguments");
                 if (!string.IsNullOrEmpty(old)) game.AddRange(SplitLegacy(old).Select(x => Expand(x, values)));
             }
-            if (!jvm.Any(x => x.Contains("${classpath}")))
-            {
+            if (!jvm.Any(x => x.StartsWith("-Djava.library.path=", StringComparison.OrdinalIgnoreCase)))
                 jvm.Add("-Djava.library.path=" + nativesRoot);
-                jvm.Add("-cp"); jvm.Add(string.Join(Path.PathSeparator.ToString(), classpath));
+            if (!HasClassPathArgument(jvm))
+            {
+                jvm.Add("-cp");
+                jvm.Add(string.Join(Path.PathSeparator.ToString(), classpath));
             }
-            if (!jvm.Any(x => x.StartsWith("-Xmx", StringComparison.OrdinalIgnoreCase))) jvm.Add("-Xmx" + Math.Max(512, Math.Min(memoryMb, 2048)) + "M");
+            if (!jvm.Any(x => x.StartsWith("-Xmx", StringComparison.OrdinalIgnoreCase))) jvm.Add("-Xmx" + Math.Max(512, Math.Min(memoryMb, 4096)) + "M");
             if (!jvm.Any(x => x.StartsWith("-Xms", StringComparison.OrdinalIgnoreCase))) jvm.Add("-Xms256M");
             var command = new List<string>(jvm) { mainClass };
             command.AddRange(game);
@@ -176,46 +178,25 @@ namespace PotatoLauncher.Services
                 string value = item as string;
                 if (value != null) { target.Add(Expand(value, values)); continue; }
                 var obj = item as Dictionary<string, object>;
-                if (obj == null || !Allowed(obj, true)) continue;
+                if (obj == null || !LaunchRuleEvaluator.IsAllowed(obj, true)) continue;
                 object raw; if (!obj.TryGetValue("value", out raw)) continue;
                 var one = raw as string; if (one != null) { target.Add(Expand(one, values)); continue; }
                 var many = raw as IList; if (many != null) foreach (var part in many) if (part is string) target.Add(Expand((string)part, values));
             }
         }
 
-        private static bool Allowed(Dictionary<string, object> item, bool evaluateFeatures)
+        private static bool HasClassPathArgument(List<string> arguments)
         {
-            var rules = List(item, "rules"); if (rules.Count == 0) return true;
-            bool allowed = false;
-            string osArch = Environment.Is64BitOperatingSystem ? "x86_64" : "x86";
-            foreach (var raw in rules)
+            for (int i = 0; i < arguments.Count; i++)
             {
-                var rule = raw as Dictionary<string, object>; if (rule == null) continue;
-                var os = Obj(rule, "os"); string name = Get(os, "name");
-                bool match = string.IsNullOrEmpty(name) || string.Equals(name, "windows", StringComparison.OrdinalIgnoreCase);
-                string arch = Get(os, "arch");
-                if (match && !string.IsNullOrEmpty(arch))
-                {
-                    try { match = System.Text.RegularExpressions.Regex.IsMatch(osArch, arch); }
-                    catch { match = false; }
-                }
-                string version = Get(os, "version");
-                if (match && !string.IsNullOrEmpty(version))
-                {
-                    try { match = System.Text.RegularExpressions.Regex.IsMatch(Environment.OSVersion.Version.ToString(), version); }
-                    catch { match = false; }
-                }
-                var features = Obj(rule, "features");
-                if (match && evaluateFeatures && features != null)
-                {
-                    foreach (var feature in features)
-                    {
-                        if (!(feature.Value is bool) || (bool)feature.Value) { match = false; break; }
-                    }
-                }
-                if (match) allowed = string.Equals(Get(rule, "action"), "allow", StringComparison.OrdinalIgnoreCase);
+                string argument = arguments[i] ?? "";
+                if (string.Equals(argument, "-cp", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(argument, "-classpath", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(argument, "--class-path", StringComparison.OrdinalIgnoreCase) ||
+                    argument.StartsWith("--class-path=", StringComparison.OrdinalIgnoreCase))
+                    return true;
             }
-            return allowed;
+            return false;
         }
 
         private static string NativeKey(Dictionary<string, object> lib)
@@ -345,7 +326,7 @@ namespace PotatoLauncher.Services
         }
         private static string Expand(string value, Dictionary<string, string> values) { foreach (var pair in values) value = value.Replace(pair.Key, pair.Value ?? ""); return value; }
         private static IEnumerable<string> SplitLegacy(string text) { return System.Text.RegularExpressions.Regex.Matches(text, "\\\"([^\\\"]*)\\\"|(\\S+)").Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value); }
-        private static string QuoteArg(string value) { if (value == null) return "\"\""; return "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""; }
+        private static string QuoteArg(string value) { return ProcessArgumentEscaping.Quote(value); }
         private static string Hash(string path) { using (var sha = SHA1.Create()) using (var s = File.OpenRead(path)) return BitConverter.ToString(sha.ComputeHash(s)).Replace("-", "").ToLowerInvariant(); }
         private static Dictionary<string, object> Obj(Dictionary<string, object> d, string k) { object v; return d != null && d.TryGetValue(k, out v) ? v as Dictionary<string, object> : null; }
         private static string Get(Dictionary<string, object> d, string k) { object v; return d != null && d.TryGetValue(k, out v) && v != null ? Convert.ToString(v) : ""; }
