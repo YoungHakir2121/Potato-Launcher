@@ -25,6 +25,11 @@ namespace PotatoLauncher.Services
     /// <summary>Imports Modrinth .mrpack and CurseForge export ZIPs into isolated portable instances.</summary>
     public static class ModpackImportService
     {
+        private const int MaxArchiveEntries = 50000;
+        private const long MaxExpandedArchiveBytes = 2L * 1024 * 1024 * 1024;
+        private const long MaxSingleEntryBytes = 512L * 1024 * 1024;
+        private const long MaxManifestBytes = 16L * 1024 * 1024;
+
         public static ModpackImportResult Import(string archivePath, string instancesRoot, string instanceName, Action<string> report)
         {
             if (!File.Exists(archivePath)) throw new FileNotFoundException("Архив сборки не найден.", archivePath);
@@ -39,6 +44,7 @@ namespace PotatoLauncher.Services
             {
                 using (var zip = ZipFile.OpenRead(archivePath))
                 {
+                    ValidateArchive(zip);
                     var mrpackEntry = zip.GetEntry("modrinth.index.json");
                     var curseEntry = zip.GetEntry("manifest.json");
                     if (mrpackEntry != null) return ImportModrinth(zip, mrpackEntry, destination, instanceName, report);
@@ -144,6 +150,27 @@ namespace PotatoLauncher.Services
             int listedMods = GetList(manifest, "files").Count;
             return new ModpackImportResult { InstanceName = name, InstanceDirectory = dest, MinecraftVersion = mc, Loader = loader, LoaderVersion = loaderVersion, DownloadedFiles = 0, CopiedOverrides = overrides,
                 Message = "Импорт CurseForge завершён: overrides скопированы (" + overrides + " файлов). В manifest перечислено " + listedMods + " модов. Список сохранён; загрузка файлов CurseForge требует API-ключ и пока не выполняется." };
+        }
+
+        private static void ValidateArchive(ZipArchive zip)
+        {
+            if (zip.Entries.Count > MaxArchiveEntries)
+                throw new InvalidDataException("В архиве слишком много файлов (лимит 50 000).");
+            long total = 0;
+            foreach (ZipArchiveEntry entry in zip.Entries)
+            {
+                if (entry.Length > MaxSingleEntryBytes)
+                    throw new InvalidDataException("Файл в архиве превышает лимит 512 МБ: " + entry.FullName);
+                if (entry.FullName.Equals("manifest.json", StringComparison.OrdinalIgnoreCase) ||
+                    entry.FullName.Equals("modrinth.index.json", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (entry.Length > MaxManifestBytes)
+                        throw new InvalidDataException("Манифест модпака превышает лимит 16 МБ.");
+                }
+                if (entry.Length > MaxExpandedArchiveBytes - total)
+                    throw new InvalidDataException("Распакованный архив превышает лимит 2 ГБ.");
+                total += entry.Length;
+            }
         }
 
         private static int ExtractPrefix(ZipArchive zip, string prefix, string dest)
