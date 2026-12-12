@@ -25,6 +25,7 @@ namespace PotatoLauncher.Services
         public string Message { get; set; }
         public long BytesReceived { get; set; }
         public long TotalBytes { get; set; }
+        public double BytesPerSecond { get; set; }
     }
 
     public static class LegacyInstallerService
@@ -453,13 +454,15 @@ namespace PotatoLauncher.Services
                     int read;
                     long received = 0;
                     long total = response.ContentLength;
+                    var stopwatch = Stopwatch.StartNew();
                     while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         output.Write(buffer, 0, read);
                         received += read;
                         if (progress != null && !string.IsNullOrEmpty(message))
-                            progress(new InstallProgress { Message = message, BytesReceived = received, TotalBytes = total });
+                            progress(new InstallProgress { Message = message, BytesReceived = received, TotalBytes = total,
+                                BytesPerSecond = stopwatch.Elapsed.TotalSeconds > 0 ? received / stopwatch.Elapsed.TotalSeconds : 0 });
                     }
                     output.Flush();
                 }
