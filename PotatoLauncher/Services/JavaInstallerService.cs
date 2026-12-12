@@ -12,12 +12,12 @@ namespace PotatoLauncher.Services
 
         public static string InstallJava(int major, Action<string> report)
         {
-            if (major != 8 && major != 17 && major != 21) throw new ArgumentOutOfRangeException("major", "Поддерживаются Java 8, 17 и 21.");
+            if (major != 8 && major != 17 && major != 21 && major != 25) throw new ArgumentOutOfRangeException("major", "Поддерживаются Java 8, 17, 21 и 25.");
             if (major >= 17 && !Environment.Is64BitOperatingSystem)
-                throw new PlatformNotSupportedException("Java 17/21 для этой сборки Adoptium требует 64-битную Windows. На 32-битной Windows доступна Java 8.");
+                throw new PlatformNotSupportedException("Java 17/21/25 для этой сборки Adoptium требует 64-битную Windows. На 32-битной Windows доступна Java 8.");
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             string architecture = Environment.Is64BitOperatingSystem ? "x64" : "x86";
-            string packageType = major == 8 ? "jre" : "jdk"; // Temurin 17/21 distributions are provided as JDKs.
+            string packageType = major == 8 ? "jre" : "jdk"; // Temurin 17/21/25 distributions are provided as JDKs.
             string url = "https://api.adoptium.net/v3/binary/latest/" + major + "/ga/windows/" + architecture + "/" + packageType + "/hotspot/normal/eclipse";
             string root = Path.Combine(AppPaths.RuntimeDirectory, "java" + major);
             string temp = Path.Combine(Path.GetTempPath(), "potato-java-" + major + "-" + Guid.NewGuid().ToString("N") + ".zip");
