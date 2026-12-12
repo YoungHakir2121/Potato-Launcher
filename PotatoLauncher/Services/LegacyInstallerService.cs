@@ -27,12 +27,18 @@ namespace PotatoLauncher.Services
         public static InstallResult Install(string gameRoot, string versionId, Action<string> report)
         {
             if (string.IsNullOrWhiteSpace(gameRoot)) throw new ArgumentException("Не указана папка игры.");
+            if (string.IsNullOrWhiteSpace(versionId) || versionId.Length > 64 ||
+                versionId.Any(c => !(char.IsLetterOrDigit(c) || c == '.' || c == '_' || c == '-')))
+                throw new ArgumentException("Некорректный идентификатор версии Minecraft.");
             Directory.CreateDirectory(gameRoot);
             string versionsRoot = Path.Combine(gameRoot, "versions");
             string versionDir = Path.Combine(versionsRoot, versionId);
+            EnsureInside(gameRoot, versionDir);
             Directory.CreateDirectory(versionDir);
+            string installMarker = Path.Combine(versionDir, "potato-install.json");
+            if (File.Exists(installMarker)) File.Delete(installMarker);
             report("Получение официального списка версий…");
-            var manifest = GetJson(ManifestUrl);
+            var manifest = GetCachedManifest();
             var versions = GetList(manifest, "versions");
             var entry = versions.FirstOrDefault(v => GetString(v, "id") == versionId);
             if (entry == null) throw new InvalidOperationException("Версия " + versionId + " отсутствует в официальном историческом каталоге Mojang.");
@@ -63,7 +69,7 @@ namespace PotatoLauncher.Services
                 if (artifact != null)
                 {
                     string relative = GetString(artifact, "path");
-                    artifactPath = Path.Combine(librariesRoot, relative.Replace('/', Path.DirectorySeparatorChar));
+                    artifactPath = SafeCombine(librariesRoot, relative);
                     Download(GetString(artifact, "url"), artifactPath, GetString(artifact, "sha1"), report, "Библиотека: " + Path.GetFileName(artifactPath));
                     classpath.Add(artifactPath);
                 }
@@ -77,7 +83,7 @@ namespace PotatoLauncher.Services
                     var native = GetObject(classifiers, classifierName);
                     if (native != null)
                     {
-                        string nativePath = Path.Combine(librariesRoot, GetString(native, "path").Replace('/', Path.DirectorySeparatorChar));
+                        string nativePath = SafeCombine(librariesRoot, GetString(native, "path"));
                         Download(GetString(native, "url"), nativePath, GetString(native, "sha1"), report, "Нативная библиотека…");
                         ExtractNatives(nativePath, nativesRoot);
                     }
@@ -108,13 +114,18 @@ namespace PotatoLauncher.Services
                         string hash = GetString(item, "hash");
                         if (hash.Length < 2) return;
                         string objectPath = Path.Combine(assetsRoot, "objects", hash.Substring(0, 2), hash);
-                        if (!File.Exists(objectPath))
-                            Download("https://resources.download.minecraft.net/" + hash.Substring(0, 2) + "/" + hash, objectPath, hash, report, "Ресурс: " + pair.Key);
+                        Download("https://resources.download.minecraft.net/" + hash.Substring(0, 2) + "/" + hash, objectPath, hash, report, "Ресурс: " + pair.Key);
                     });
                 }
             }
 
-            File.WriteAllText(Path.Combine(versionDir, "potato-install.json"), "{\"installed\":true,\"version\":\"" + versionId + "\"}", Encoding.UTF8);
+            string markerTemporary = installMarker + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            File.WriteAllText(markerTemporary, Json.Serialize(new Dictionary<string, object>
+            {
+                { "installed", true }, { "version", versionId }, { "installedUtc", DateTime.UtcNow.ToString("o") }
+            }), Encoding.UTF8);
+            if (File.Exists(installMarker)) File.Delete(installMarker);
+            File.Move(markerTemporary, installMarker);
             return new InstallResult { VersionId = versionId, VersionDirectory = versionDir, Message = "Клиент и доступные зависимости установлены." };
         }
 
@@ -132,7 +143,7 @@ namespace PotatoLauncher.Services
                 if (!AllowedByRules(lib)) continue;
                 var artifact = GetObject(GetObject(lib, "downloads"), "artifact");
                 if (artifact == null) continue;
-                string p = Path.Combine(gameRoot, "libraries", GetString(artifact, "path").Replace('/', Path.DirectorySeparatorChar));
+                string p = SafeCombine(Path.Combine(gameRoot, "libraries"), GetString(artifact, "path"));
                 if (File.Exists(p)) cp.Add(p);
             }
             string nativesDir = Path.Combine(versionDir, "natives");
@@ -217,13 +228,13 @@ namespace PotatoLauncher.Services
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             if (File.Exists(path) && !string.IsNullOrEmpty(sha1) && Hash(path).Equals(sha1, StringComparison.OrdinalIgnoreCase)) return;
             report(message);
-            string temporary = path + ".potato-download";
+            string temporary = path + "." + Guid.NewGuid().ToString("N") + ".potato-download";
             try
             {
                 if (File.Exists(temporary)) File.Delete(temporary);
                 using (var client = new WebClient())
                 {
-                    client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.30.0";
+                    client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.40.0";
                     client.DownloadFile(downloadUri, temporary);
                 }
                 if (!string.IsNullOrEmpty(sha1) && !Hash(temporary).Equals(sha1, StringComparison.OrdinalIgnoreCase))
@@ -237,6 +248,57 @@ namespace PotatoLauncher.Services
             }
         }
 
+        private static Dictionary<string, object> GetCachedManifest()
+        {
+            string cacheDirectory = Path.Combine(AppPaths.Root, "cache");
+            Directory.CreateDirectory(cacheDirectory);
+            string cachePath = Path.Combine(cacheDirectory, "version_manifest_v2.json");
+            if (File.Exists(cachePath) && DateTime.UtcNow - File.GetLastWriteTimeUtc(cachePath) < TimeSpan.FromHours(6))
+            {
+                try { return ReadJson(cachePath); }
+                catch { try { File.Delete(cachePath); } catch { } }
+            }
+            Uri uri;
+            if (!Uri.TryCreate(ManifestUrl, UriKind.Absolute, out uri) || uri.Scheme != Uri.UriSchemeHttps)
+                throw new InvalidDataException("Недопустимый адрес каталога версий.");
+            string temporary = cachePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (var client = new WebClient())
+                {
+                    client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.40.0";
+                    client.DownloadFile(uri, temporary);
+                }
+                var parsed = ReadJson(temporary);
+                if (GetList(parsed, "versions").Count == 0)
+                    throw new InvalidDataException("Официальный каталог версий пуст или имеет неизвестный формат.");
+                if (File.Exists(cachePath)) File.Replace(temporary, cachePath, null);
+                else File.Move(temporary, cachePath);
+                return parsed;
+            }
+            finally { if (File.Exists(temporary)) try { File.Delete(temporary); } catch { } }
+        }
+
+        private static string SafeCombine(string root, string relativePath)
+        {
+            if (string.IsNullOrWhiteSpace(relativePath) || Path.IsPathRooted(relativePath))
+                throw new InvalidDataException("Метаданные содержат недопустимый относительный путь.");
+            string normalized = relativePath.Replace('/', Path.DirectorySeparatorChar).Replace('\\\\', Path.DirectorySeparatorChar);
+            string fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            string fullPath = Path.GetFullPath(Path.Combine(fullRoot, normalized));
+            if (!fullPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Путь из метаданных выходит за пределы каталога игры.");
+            return fullPath;
+        }
+
+        private static void EnsureInside(string root, string path)
+        {
+            string fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            string fullPath = Path.GetFullPath(path);
+            if (!fullPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Путь установки выходит за пределы папки игры.");
+        }
+
         private static string Hash(string path)
         {
             using (var sha = SHA1.Create())
@@ -247,7 +309,7 @@ namespace PotatoLauncher.Services
         {
             using (var client = new WebClient())
             {
-                client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.30.0";
+                client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.40.0";
                 return Json.Deserialize<Dictionary<string, object>>(client.DownloadString(url));
             }
         }
