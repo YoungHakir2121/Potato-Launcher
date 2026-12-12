@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>PotatoLauncher.LauncherEngine</AssemblyName>
+    <RootNamespace>PotatoLauncher.LauncherEngine</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\PotatoLauncher.Core\PotatoLauncher.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,13 @@
+<Application x:Class="PotatoLauncher.App.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             ShutdownMode="OnMainWindowClose">
+    <Application.Resources>
+        <SolidColorBrush x:Key="WindowBackground" Color="#101319" />
+        <SolidColorBrush x:Key="PanelBackground" Color="#191F29" />
+        <SolidColorBrush x:Key="PanelBorder" Color="#2B3543" />
+        <SolidColorBrush x:Key="ForegroundMain" Color="#E8EDF3" />
+        <SolidColorBrush x:Key="ForegroundMuted" Color="#94A0AE" />
+        <SolidColorBrush x:Key="Accent" Color="#8BCFA4" />
+    </Application.Resources>
+</Application>
