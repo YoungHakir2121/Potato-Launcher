@@ -16,7 +16,7 @@ foreach ($entry in $manifest.versions) {
     if ($entry.url -notmatch '^https://(piston-meta|launchermeta)\.mojang\.com/') {
         throw "Unexpected metadata URL for $($entry.id): $($entry.url)"
     }
-    if ($entry.sha1 -notmatch '^[0-9a-fA-F]{40}$') {
+    if ($entry.sha1 -notmatch '^[0-9a-fA-F]{40}\z') {
         throw "Invalid manifest SHA-1 for $($entry.id)"
     }
 }
@@ -45,18 +45,12 @@ foreach ($entry in $targets) {
     if ($meta.id -ne $entry.id) { throw "Metadata ID mismatch: expected $($entry.id), got $($meta.id)" }
     $client = $meta.downloads.client
     if (!$client) { $client = $meta.mainJar.downloads.artifact }
-    if (!$client -or $client.url -notmatch '^https://' -or $client.sha1 -notmatch '^[0-9a-fA-F]{40}$') {
+    if (!$client -or $client.url -notmatch '^https://' -or $client.sha1 -notmatch '^[0-9a-fA-F]{40}\z') {
         throw "Client download descriptor is incomplete for $($entry.id)"
     }
     if ($meta.assetIndex) {
-        if ($meta.assetIndex.url -notmatch '^https://' -or $meta.assetIndex.sha1 -notmatch '^[0-9a-fA-F]{40}
-}
-Write-Host 'Mojang metadata API smoke test passed.'
- -or
-            $meta.assetIndex.id -notmatch '^[A-Za-z0-9._-]{1,64}
-}
-Write-Host 'Mojang metadata API smoke test passed.'
-) {
+        if ($meta.assetIndex.url -notmatch '^https://' -or $meta.assetIndex.sha1 -notmatch '^[0-9a-fA-F]{40}\z' -or
+            $meta.assetIndex.id -notmatch '^[A-Za-z0-9._-]{1,64}\z') {
             throw "Asset index descriptor is invalid for $($entry.id)"
         }
         $indexResponse = Invoke-WebRequest -Uri $meta.assetIndex.url -UseBasicParsing -TimeoutSec 30
@@ -70,10 +64,7 @@ Write-Host 'Mojang metadata API smoke test passed.'
         $index = $indexResponse.Content | ConvertFrom-Json
         if (!$index.objects) { throw "Asset index has no objects for $($entry.id)" }
         foreach ($asset in ($index.objects.PSObject.Properties | Select-Object -First 10)) {
-            if ($asset.Value.hash -notmatch '^[0-9a-fA-F]{40}
-}
-Write-Host 'Mojang metadata API smoke test passed.'
- -or $asset.Value.size -lt 0) {
+            if ($asset.Value.hash -notmatch '^[0-9a-fA-F]{40}\z' -or $asset.Value.size -lt 0) {
                 throw "Invalid asset object descriptor in $($entry.id): $($asset.Name)"
             }
         }
@@ -82,10 +73,7 @@ Write-Host 'Mojang metadata API smoke test passed.'
         if ($library.downloads.artifact) {
             $artifact = $library.downloads.artifact
             if ($artifact.url -notmatch '^https://' -or $artifact.path -match '(^/|(^|/)\.\.?(/|$)|\\)' -or
-                $artifact.sha1 -notmatch '^[0-9a-fA-F]{40}
-}
-Write-Host 'Mojang metadata API smoke test passed.'
-) {
+                $artifact.sha1 -notmatch '^[0-9a-fA-F]{40}\z') {
                 throw "Invalid library artifact descriptor in $($entry.id): $($library.name)"
             }
         }
