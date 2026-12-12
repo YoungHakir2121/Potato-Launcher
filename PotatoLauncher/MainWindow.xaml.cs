@@ -202,7 +202,8 @@ namespace PotatoLauncher
 
             string root = Path.GetFullPath(InstancesRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             string directory = Path.GetFullPath(Path.Combine(root, instance));
-            if (!directory.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            if (!directory.StartsWith(root, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(directory.TrimEnd(Path.DirectorySeparatorChar), root.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Путь экземпляра выходит за пределы каталога сборок.");
             return directory;
         }
@@ -673,6 +674,17 @@ namespace PotatoLauncher
 
         private async void LaunchGame_Click(object sender, RoutedEventArgs e)
         {
+            try
+            {
+                if (_lastGameProcess != null && !_lastGameProcess.HasExited)
+                {
+                    MessageBox.Show("Minecraft уже запущен. Закрой игру перед повторным запуском из лаунчера.",
+                        "Игра уже запущена", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+            }
+            catch { }
+
             string name = (PlayerNameBox.Text ?? "").Trim();
             if (!OfflineAccountService.IsValidUsername(name))
             {
@@ -691,12 +703,14 @@ namespace PotatoLauncher
                 bool hasImportedInstance = !string.IsNullOrWhiteSpace(_settings.SelectedInstance);
                 if (hasImportedInstance)
                 {
-                    string instanceInfoPath = Path.Combine(InstancesRoot, _settings.SelectedInstance, "potato-instance.json");
+                    string instanceDirectory = GetSelectedInstanceDirectory();
+                    string instanceInfoPath = Path.Combine(instanceDirectory, "potato-instance.json");
                     if (File.Exists(instanceInfoPath))
                     {
                         var instanceInfo = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(instanceInfoPath));
                         object installedProfile;
-                        if (instanceInfo.TryGetValue("loaderVersionId", out installedProfile) && installedProfile != null && !string.IsNullOrWhiteSpace(Convert.ToString(installedProfile)))
+                        if (instanceInfo != null && instanceInfo.TryGetValue("loaderVersionId", out installedProfile) &&
+                            installedProfile != null && !string.IsNullOrWhiteSpace(Convert.ToString(installedProfile)))
                             launchVersionId = Convert.ToString(installedProfile);
                     }
                 }
