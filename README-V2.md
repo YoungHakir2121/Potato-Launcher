@@ -20,7 +20,10 @@ This is an early development build, not a feature-complete launcher release.
 - Logging configuration download and modern/legacy game argument resolution.
 - Java major-version compatibility check from version metadata.
 - Process launch with ProcessStartInfo.ArgumentList and selected offline username/UUID.
-- WPF preview UI with version selection, offline account selector and "Install and launch".
+- Per-instance JSON manifests and isolated game roots: each instance owns its versions, libraries, assets and user files.
+- Fabric and Quilt loader version discovery via their metadata APIs, with launch-profile inheritance into the selected Minecraft version.
+- Maven library resolution for Fabric/Quilt profile entries that provide a repository root and Maven coordinates.
+- WPF instance selector and creation flow for Vanilla, Fabric and Quilt, plus offline account selection and "Install and launch".
 - Windows GitHub Actions build and unit/integration tests.
 
 ### Not implemented yet
@@ -28,10 +31,11 @@ This is an early development build, not a feature-complete launcher release.
 - Full Java download/management and selectable runtime settings.
 - Launching already-installed custom/local profiles through the local-profile provider.
 - A distinct legacy installer for Pre-Classic, Classic, Indev and Infdev profiles.
-- Loader installers (Fabric, Forge, NeoForge, Quilt) and loader overlay-specific compatibility.
+- Forge and NeoForge installers, including their installer processors and version-specific launch overlays.
 - Modrinth/CurseForge browsing, mod management and modpack import/export in the new UI.
-- Isolated instance lifecycle and per-instance game directories.
-- Shared content-addressed cache and hardlink reuse.
+- Instance cloning, moving, deleting and per-instance Java/RAM/account settings.
+- Shared content-addressed cache and hardlink reuse between otherwise isolated instances.
+- Launching already-installed custom/local profiles through the local-profile provider.
 - Migration of all 0.61.x settings/instances.
 
 Historical IDs are intentionally visible but non-installable until their metadata and installation strategy are independently verified. A version appearing in the list does not imply it can be installed.
@@ -56,4 +60,4 @@ At startup the app loads the last saved catalog, refreshes the historical and lo
 
 ## Current install/launch limits
 
-The initial engine path is for official Mojang metadata on Windows. It handles modern arguments and legacy minecraftArguments when present in official metadata, but very old historical launch formats remain a separate task. Java must already be installed and discoverable through JAVA_HOME, PATH, or the standard Program Files locations. The launch button currently installs/repairs the selected Mojang profile into the shared game directory and launches it with the selected offline account.
+The initial engine path is for official Mojang metadata on Windows. Vanilla, Fabric and Quilt instances now use separate game roots under data/instances/<guid>/game, so versions, libraries, assets and user data are not shared across instances. Fabric/Quilt metadata is retrieved from the providers' HTTPS profile APIs and passed through the standard inheritsFrom resolver. Java must already be installed and discoverable through JAVA_HOME, PATH, or the standard Program Files locations. Forge/NeoForge, historical launch formats, a shared immutable content cache, instance clone/move/delete, and full custom-profile launching remain separate tasks.
