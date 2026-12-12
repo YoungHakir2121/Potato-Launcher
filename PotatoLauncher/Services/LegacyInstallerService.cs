@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
 namespace PotatoLauncher.Services
@@ -95,16 +96,18 @@ namespace PotatoLauncher.Services
                 var objects = GetObject(index, "objects");
                 if (objects != null)
                 {
-                    foreach (var pair in objects)
+                    // Asset objects are independent; a small concurrency cap improves network-bound installs
+                    // without creating excessive CPU, memory, or socket pressure on low-end PCs.
+                    Parallel.ForEach(objects, new ParallelOptions { MaxDegreeOfParallelism = 3 }, pair =>
                     {
                         var item = pair.Value as Dictionary<string, object>;
-                        if (item == null) continue;
+                        if (item == null) return;
                         string hash = GetString(item, "hash");
-                        if (hash.Length < 2) continue;
+                        if (hash.Length < 2) return;
                         string objectPath = Path.Combine(assetsRoot, "objects", hash.Substring(0, 2), hash);
                         if (!File.Exists(objectPath))
                             Download("https://resources.download.minecraft.net/" + hash.Substring(0, 2) + "/" + hash, objectPath, hash, report, "Ресурс: " + pair.Key);
-                    }
+                    });
                 }
             }
 
