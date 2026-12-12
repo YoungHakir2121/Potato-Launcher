@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Threading;
 using System.Threading.Tasks;
 using System.IO;
 using System.Collections.Generic;
@@ -15,6 +16,7 @@ namespace PotatoLauncher
     {
         private LauncherSettings _settings;
         private string _javaPath = "";
+        private CancellationTokenSource _installCancellation;
 
         public MainWindow()
         {
@@ -389,18 +391,45 @@ namespace PotatoLauncher
             }
             InstallButton.IsEnabled = false;
             LaunchButton.IsEnabled = false;
+            CancelInstallButton.IsEnabled = true;
+            InstallProgressBar.Value = 0;
+            InstallProgressBar.IsIndeterminate = true;
+            _installCancellation = new CancellationTokenSource();
             StatusText.Text = "Подготовка загрузки…";
             try
             {
-                InstallResult result = await Task.Run(() => LegacyInstallerService.Install(root, version, message =>
-                    Dispatcher.Invoke(() => StatusText.Text = message)));
+                CancellationToken token = _installCancellation.Token;
+                InstallResult result = await Task.Run(() => LegacyInstallerService.Install(root, version,
+                    message => Dispatcher.BeginInvoke(new Action(() => StatusText.Text = message)),
+                    token,
+                    progress => Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (progress.TotalBytes > 0)
+                        {
+                            InstallProgressBar.IsIndeterminate = false;
+                            InstallProgressBar.Value = Math.Min(100.0, progress.BytesReceived * 100.0 / progress.TotalBytes);
+                            StatusText.Text = progress.Message + "  " +
+                                (progress.BytesReceived / 1048576.0).ToString("0.0") + " / " +
+                                (progress.TotalBytes / 1048576.0).ToString("0.0") + " МБ";
+                        }
+                        else InstallProgressBar.IsIndeterminate = true;
+                    }))));
+                InstallProgressBar.IsIndeterminate = false;
+                InstallProgressBar.Value = 100;
                 StatusText.Text = "Minecraft " + version + " установлен.";
                 MessageBox.Show("Версия " + version + " установлена.\n\n" + result.Message +
                     "\n\nСледующий шаг — нажать «Запустить Minecraft».", "Установка завершена",
                     MessageBoxButton.OK, MessageBoxImage.Information);
             }
+            catch (OperationCanceledException)
+            {
+                InstallProgressBar.IsIndeterminate = false;
+                InstallProgressBar.Value = 0;
+                StatusText.Text = "Установка отменена. Уже проверенные файлы сохранены.";
+            }
             catch (Exception ex)
             {
+                InstallProgressBar.IsIndeterminate = false;
                 StatusText.Text = "Ошибка установки: " + ex.Message;
                 MessageBox.Show("Не удалось установить Minecraft.\n\n" + ex.Message +
                     "\n\nПроверь подключение к интернету и доступность официальных серверов.",
@@ -408,8 +437,20 @@ namespace PotatoLauncher
             }
             finally
             {
+                if (_installCancellation != null) { _installCancellation.Dispose(); _installCancellation = null; }
+                CancelInstallButton.IsEnabled = false;
                 InstallButton.IsEnabled = true;
                 LaunchButton.IsEnabled = true;
+            }
+        }
+
+        private void CancelInstall_Click(object sender, RoutedEventArgs e)
+        {
+            if (_installCancellation != null && !_installCancellation.IsCancellationRequested)
+            {
+                CancelInstallButton.IsEnabled = false;
+                StatusText.Text = "Отмена установки…";
+                _installCancellation.Cancel();
             }
         }
 
