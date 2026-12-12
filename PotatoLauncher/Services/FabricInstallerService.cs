@@ -25,11 +25,13 @@ namespace PotatoLauncher.Services
         {
             if (string.IsNullOrWhiteSpace(javaPath) || !File.Exists(javaPath)) throw new FileNotFoundException("Java не найдена.", javaPath);
             if (string.IsNullOrWhiteSpace(gameDirectory)) throw new ArgumentException("Не указана папка экземпляра.");
-            if (string.IsNullOrWhiteSpace(minecraftVersion)) throw new ArgumentException("Не указана версия Minecraft.");
+            if (!IsSafeVersion(minecraftVersion)) throw new ArgumentException("Некорректная версия Minecraft.");
             Directory.CreateDirectory(gameDirectory);
             string loaderVersion = requestedLoaderVersion;
             if (string.IsNullOrWhiteSpace(loaderVersion)) loaderVersion = GetLatestLoader(minecraftVersion);
+            if (!IsSafeVersion(loaderVersion)) throw new InvalidDataException("Fabric вернул некорректную версию Loader.");
             string installerVersion = GetLatestInstaller();
+            if (!IsSafeVersion(installerVersion)) throw new InvalidDataException("Fabric вернул некорректную версию установщика.");
             string installerDirectory = Path.Combine(AppPaths.RuntimeDirectory, "installers");
             Directory.CreateDirectory(installerDirectory);
             string installerPath = Path.Combine(installerDirectory, "fabric-installer-" + installerVersion + ".jar");
@@ -37,7 +39,7 @@ namespace PotatoLauncher.Services
             {
                 string url = "https://maven.fabricmc.net/net/fabricmc/fabric-installer/" + installerVersion + "/fabric-installer-" + installerVersion + ".jar";
                 report("Загрузка официального Fabric Installer " + installerVersion + "...");
-                using (var wc = new WebClient()) { wc.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.8.0"; wc.DownloadFile(url, installerPath); }
+                NetworkDownloadService.DownloadInstaller(url, installerPath, 10000);
             }
             report("Установка Fabric Loader " + loaderVersion + " для Minecraft " + minecraftVersion + "...");
             var start = new ProcessStartInfo
@@ -104,7 +106,13 @@ namespace PotatoLauncher.Services
 
         private static string DownloadText(string url)
         {
-            using (var wc = new WebClient()) { wc.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.8.0"; return wc.DownloadString(url); }
+            return NetworkDownloadService.DownloadText(url);
+        }
+        private static bool IsSafeVersion(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value) || value.Length > 64) return false;
+            foreach (char c in value) if (!(char.IsLetterOrDigit(c) || c == '.' || c == '-' || c == '_' || c == '+')) return false;
+            return true;
         }
         private static string Quote(string value) { return "\"" + (value ?? "").Replace("\"", "\\\"") + "\""; }
     }
