@@ -287,10 +287,11 @@ namespace PotatoLauncher
         {
             InstallJavaButton.IsEnabled = false;
             DetectJavaButton.IsEnabled = false;
+            int major = 8;
             try
             {
                 var selectedJava = JavaMajorBox.SelectedItem as ComboBoxItem;
-                int major = selectedJava == null ? 8 : Convert.ToInt32(selectedJava.Tag);
+                major = selectedJava == null ? 8 : Convert.ToInt32(selectedJava.Tag);
                 string installed = await Task.Run(() => JavaInstallerService.InstallJava(major, message =>
                     Dispatcher.Invoke(() => StatusText.Text = message)));
                 _javaPath = installed;
