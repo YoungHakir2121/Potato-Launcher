@@ -60,3 +60,10 @@ At startup the app loads the last saved catalog, refreshes the historical and lo
 ## Current install/launch limits
 
 The initial engine path is for official Mojang metadata on Windows. Vanilla, Fabric and Quilt instances now use separate game roots under data/instances/<guid>/game, so versions, libraries, assets and user data are not shared across instances. Fabric/Quilt metadata is retrieved from the providers' HTTPS profile APIs and passed through the standard inheritsFrom resolver. Java must already be installed and discoverable through JAVA_HOME, PATH, or the standard Program Files locations. Forge/NeoForge, historical launch formats, a shared immutable content cache, instance clone/move/delete, and full custom-profile launching remain separate tasks.
+
+
+## Preview 2 fixes
+- The version highlighted in the catalog is now the version installed and launched. It no longer silently falls back to the active instance's previous Release.
+- Catalog refresh preserves the version selected by the user.
+- Dark-mode input fields, dropdown lists, buttons and selected rows now use a consistent high-contrast palette.
+- Mojang `old_alpha` metadata parsing has a regression test.

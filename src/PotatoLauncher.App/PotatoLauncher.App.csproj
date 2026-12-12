@@ -6,10 +6,10 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>PotatoLauncher</AssemblyName>
     <RootNamespace>PotatoLauncher.App</RootNamespace>
-    <Version>2.0.0-preview.1</Version>
+    <Version>2.0.0-preview.2</Version>
     <AssemblyVersion>2.0.0.0</AssemblyVersion>
     <FileVersion>2.0.0.0</FileVersion>
-    <InformationalVersion>2.0.0-preview.1</InformationalVersion>
+    <InformationalVersion>2.0.0-preview.2</InformationalVersion>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\PotatoLauncher.Core\PotatoLauncher.Core.csproj" />

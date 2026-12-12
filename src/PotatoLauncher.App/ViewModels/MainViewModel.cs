@@ -291,13 +291,15 @@ public sealed class MainViewModel : INotifyPropertyChanged
             return;
         }
 
-        var baseVersion = Versions.FirstOrDefault(x =>
-            x.Source == VersionSource.Mojang &&
-            string.Equals(x.Id, instance.MinecraftVersionId, StringComparison.OrdinalIgnoreCase) &&
-            x.IsInstallable);
-        if (baseVersion is null)
+        // The catalog selection is the version the user asked to launch. The instance is
+        // a profile/container; its previously saved version must not silently override the UI.
+        var baseVersion = SelectedVersion;
+        if (baseVersion is null || baseVersion.Source != VersionSource.Mojang || !baseVersion.IsInstallable)
         {
-            Status = $"Версия Minecraft {instance.MinecraftVersionId} экземпляра отсутствует в каталоге или недоступна для установки.";
+            var reason = baseVersion?.AvailabilityMessage;
+            Status = string.IsNullOrWhiteSpace(reason)
+                ? $"Выбери устанавливаемую версию Minecraft из каталога Mojang. Сейчас выбрано: {baseVersion?.Id ?? "ничего"}. "
+                : $"Версия {baseVersion.Id} пока недоступна для установки: {reason}";
             return;
         }
 
@@ -333,6 +335,30 @@ public sealed class MainViewModel : INotifyPropertyChanged
         IsLaunching = true;
         try
         {
+            // Persist the selected catalog version into this isolated instance before installing.
+            // Keep the profile ID/root so saves, libraries and assets remain scoped to this instance.
+            if (!string.Equals(instance.MinecraftVersionId, baseVersion.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                string? loaderVersion = null;
+                if (instance.Loader != MinecraftLoaderKind.Vanilla)
+                {
+                    Status = $"Подбор версии {instance.Loader} для Minecraft {baseVersion.Id}…";
+                    loaderVersion = await _loaderService.GetLatestVersionAsync(instance.Loader, baseVersion.Id);
+                }
+
+                instance = instance with
+                {
+                    MinecraftVersionId = baseVersion.Id,
+                    LoaderVersion = loaderVersion
+                };
+                await _instanceStore.SaveAsync(instance);
+
+                var instanceIndex = Instances.IndexOf(SelectedInstance!);
+                if (instanceIndex >= 0)
+                    Instances[instanceIndex] = instance;
+                SelectedInstance = instance;
+            }
+
             var progress = new Progress<InstallProgress>(item =>
             {
                 Status = item.TotalBytes > 0
@@ -393,7 +419,18 @@ public sealed class MainViewModel : INotifyPropertyChanged
         foreach (var version in snapshot.Entries)
             Versions.Add(version);
 
-        if (SelectedInstance is not null)
+        var previouslySelected = selectedKey is null
+            ? null
+            : Versions.FirstOrDefault(x =>
+                x.Source == selectedKey.Value.Source && x.Id == selectedKey.Value.Id);
+
+        if (previouslySelected is not null)
+        {
+            // Refreshing metadata must not replace a user's Alpha/Snapshot selection with
+            // the active instance's older saved version.
+            SelectedVersion = previouslySelected;
+        }
+        else if (SelectedInstance is not null)
         {
             SelectedVersion = Versions.FirstOrDefault(x =>
                 x.Source == VersionSource.Mojang &&
@@ -401,11 +438,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
         else
         {
-            SelectedVersion = selectedKey is null
-                ? Versions.FirstOrDefault(x => x.Id == snapshot.LatestReleaseId && x.Source == VersionSource.Mojang)
-                  ?? Versions.FirstOrDefault()
-                : Versions.FirstOrDefault(x => x.Source == selectedKey.Value.Source && x.Id == selectedKey.Value.Id)
-                  ?? Versions.FirstOrDefault();
+            SelectedVersion = Versions.FirstOrDefault(x =>
+                x.Id == snapshot.LatestReleaseId && x.Source == VersionSource.Mojang)
+                ?? Versions.FirstOrDefault();
         }
     }
 

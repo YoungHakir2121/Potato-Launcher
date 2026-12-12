@@ -42,7 +42,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $packageRoot = Join-Path $PWD 'dist/PotatoLauncher-2.0.0-preview.1-win-x64'
+          $packageRoot = Join-Path $PWD 'dist/PotatoLauncher-2.0.0-preview.2-win-x64'
           New-Item -ItemType Directory -Path $packageRoot -Force | Out-Null
           Copy-Item 'publish/win-x64/*' $packageRoot -Recurse -Force
           New-Item -ItemType Directory -Path (Join-Path $packageRoot 'data') -Force | Out-Null
@@ -50,14 +50,14 @@ jobs:
           Copy-Item 'README-V2.md' (Join-Path $packageRoot 'README-V2.md') -Force
 
           @'
-          POTATO LAUNCHER 2.0 — PREVIEW 1
+          POTATO LAUNCHER 2.0 — PREVIEW 2
           Windows 10/11 x64
 
           QUICK START
           1. Extract the entire ZIP into a writable folder (for example, Desktop\PotatoLauncher).
           2. Run PotatoLauncher.exe.
           3. Create or select an offline profile.
-          4. Select a Vanilla, Fabric or Quilt instance and a Minecraft version.
+          4. Select the exact version in the catalog (including old_alpha/Alpha or snapshots); the launch button uses that selected row.
           5. Press "Установить и запустить". The first install needs an internet connection.
 
           REQUIREMENTS
@@ -70,14 +70,14 @@ jobs:
           - portable.flag keeps launcher data beside this executable in the data folder.
           - Offline profiles do not authenticate with Microsoft and cannot join online-mode servers.
           - This is a preview build. Keep it separate from the stable Potato Launcher 0.61.x installation.
-          - Current loader support: Vanilla, Fabric and Quilt. Forge/NeoForge are not included in this preview.
+          - Current loader support: Vanilla, Fabric and Quilt. Mojang old_alpha/old_beta versions can be selected when their manifest is installable. Forge/NeoForge are not included in this preview.
           '@ | Set-Content -Path (Join-Path $packageRoot 'TESTING.txt') -Encoding UTF8
 
-          $zipPath = Join-Path $PWD 'dist/PotatoLauncher-2.0.0-preview.1-win-x64.zip'
+          $zipPath = Join-Path $PWD 'dist/PotatoLauncher-2.0.0-preview.2-win-x64.zip'
           Compress-Archive -Path (Join-Path $packageRoot '*') -DestinationPath $zipPath -Force
 
           $hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  PotatoLauncher-2.0.0-preview.1-win-x64.zip" |
+          "$hash  PotatoLauncher-2.0.0-preview.2-win-x64.zip" |
             Set-Content -Path (Join-Path $PWD 'dist/SHA256SUMS.txt') -Encoding ASCII
 
           if (!(Test-Path (Join-Path $packageRoot 'PotatoLauncher.exe'))) {
@@ -90,17 +90,17 @@ jobs:
       - name: Upload preview ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: PotatoLauncher-2.0.0-preview.1-win-x64
+          name: PotatoLauncher-2.0.0-preview.2-win-x64
           if-no-files-found: error
           path: |
-            dist/PotatoLauncher-2.0.0-preview.1-win-x64.zip
+            dist/PotatoLauncher-2.0.0-preview.2-win-x64.zip
             dist/SHA256SUMS.txt
 
       - name: Publish GitHub prerelease
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.0-preview.1
-          target_commitish: release/v2.0.0-preview.1
+          tag_name: v2.0.0-preview.2
+          target_commitish: release/v2.0.0-preview.2
           name: Potato Launcher 2.0 Preview 1
           prerelease: true
           make_latest: false
@@ -108,13 +108,13 @@ jobs:
           overwrite_files: true
           fail_on_unmatched_files: true
           files: |
-            dist/PotatoLauncher-2.0.0-preview.1-win-x64.zip
+            dist/PotatoLauncher-2.0.0-preview.2-win-x64.zip
             dist/SHA256SUMS.txt
 
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: PotatoLauncher-2.0.0-preview.1-test-results
+          name: PotatoLauncher-2.0.0-preview.2-test-results
           if-no-files-found: warn
           path: "**/TestResults/*.trx"
