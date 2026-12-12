@@ -34,7 +34,7 @@ if not exist "%ISCC%" (
 if errorlevel 1 goto :fail
 
 echo.
-echo Installer created in Installer\PotatoLauncher-Setup-0.10.0.exe
+echo Installer created in Installer\PotatoLauncher-Setup-0.20.0.exe
 pause
 exit /b 0
 
