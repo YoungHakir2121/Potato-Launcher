@@ -526,7 +526,7 @@ namespace PotatoLauncher
             }
         }
 
-        private void LaunchGame_Click(object sender, RoutedEventArgs e)
+        private async void LaunchGame_Click(object sender, RoutedEventArgs e)
         {
             string name = (PlayerNameBox.Text ?? "").Trim();
             if (!OfflineAccountService.IsValidUsername(name))
@@ -592,8 +592,24 @@ namespace PotatoLauncher
                         SettingsService.Save(_settings);
                         UpdateJavaStatus();
                     }
-                    ModernLaunchService.Launch(gameRoot, launchVersionId, _javaPath, session.Username, session.Uuid, memory,
-                        message => Dispatcher.Invoke(() => StatusText.Text = message));
+                    string javaForLaunch = _javaPath;
+                    LaunchButton.IsEnabled = false;
+                    InstallButton.IsEnabled = false;
+                    ImportModpackButton.IsEnabled = false;
+                    InstallLoaderButton.IsEnabled = false;
+                    try
+                    {
+                        await Task.Run(() => ModernLaunchService.Launch(gameRoot, launchVersionId, javaForLaunch,
+                            session.Username, session.Uuid, memory,
+                            message => Dispatcher.Invoke(() => StatusText.Text = message)));
+                    }
+                    finally
+                    {
+                        LaunchButton.IsEnabled = true;
+                        InstallButton.IsEnabled = true;
+                        ImportModpackButton.IsEnabled = true;
+                        InstallLoaderButton.IsEnabled = true;
+                    }
                 }
                 else
                     LegacyInstallerService.Launch(gameRoot, launchVersionId, _javaPath, session.Username, session.Uuid, memory);
