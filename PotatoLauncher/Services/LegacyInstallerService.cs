@@ -39,14 +39,19 @@ namespace PotatoLauncher.Services
             if (File.Exists(installMarker)) File.Delete(installMarker);
             report("Получение официального списка версий…");
             var manifest = GetCachedManifest();
+            ValidateManifest(manifest);
             var versions = GetList(manifest, "versions");
             var entry = versions.FirstOrDefault(v => GetString(v, "id") == versionId);
             if (entry == null) throw new InvalidOperationException("Версия " + versionId + " отсутствует в официальном историческом каталоге Mojang.");
 
             string jsonUrl = GetString(entry, "url");
+            string metadataSha1 = GetString(entry, "sha1");
+            if (!IsSha1(metadataSha1) || !IsOfficialMetadataUrl(jsonUrl))
+                throw new InvalidDataException("Каталог Mojang содержит некорректную ссылку или SHA-1 метаданных версии.");
             string jsonPath = Path.Combine(versionDir, versionId + ".json");
-            Download(jsonUrl, jsonPath, GetString(entry, "sha1"), report, "Загрузка метаданных…");
+            Download(jsonUrl, jsonPath, metadataSha1, report, "Загрузка метаданных…");
             var meta = ReadJson(jsonPath);
+            ValidateVersionMetadata(meta, versionId);
             string clientPath = Path.Combine(versionDir, versionId + ".jar");
             var downloads = GetObject(meta, "downloads");
             var client = GetObject(downloads, "client");
@@ -195,12 +200,33 @@ namespace PotatoLauncher.Services
             var rules = GetList(lib, "rules");
             if (rules.Count == 0) return true;
             bool allowed = false;
+            string osArch = Environment.Is64BitOperatingSystem ? "x86_64" : "x86";
             foreach (var rule in rules)
             {
                 var os = GetObject(rule, "os");
                 string name = GetString(os, "name");
-                if (string.IsNullOrEmpty(name) || name == "windows")
-                    allowed = GetString(rule, "action") == "allow";
+                bool matches = string.IsNullOrEmpty(name) || string.Equals(name, "windows", StringComparison.OrdinalIgnoreCase);
+                string arch = GetString(os, "arch");
+                if (matches && !string.IsNullOrEmpty(arch))
+                {
+                    try { matches = System.Text.RegularExpressions.Regex.IsMatch(osArch, arch); }
+                    catch { matches = false; }
+                }
+                string version = GetString(os, "version");
+                if (matches && !string.IsNullOrEmpty(version))
+                {
+                    try { matches = System.Text.RegularExpressions.Regex.IsMatch(Environment.OSVersion.Version.ToString(), version); }
+                    catch { matches = false; }
+                }
+                var features = GetObject(rule, "features");
+                if (matches && features != null)
+                {
+                    foreach (var feature in features)
+                    {
+                        if (!(feature.Value is bool) || (bool)feature.Value) { matches = false; break; }
+                    }
+                }
+                if (matches) allowed = string.Equals(GetString(rule, "action"), "allow", StringComparison.OrdinalIgnoreCase);
             }
             return allowed;
         }
@@ -261,11 +287,7 @@ namespace PotatoLauncher.Services
             try
             {
                 if (File.Exists(temporary)) File.Delete(temporary);
-                using (var client = new WebClient())
-                {
-                    client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.50.0";
-                    client.DownloadFile(downloadUri, temporary);
-                }
+                DownloadHttpsToFile(downloadUri, temporary);
                 if (!string.IsNullOrEmpty(sha1) && !Hash(temporary).Equals(sha1, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Проверка SHA-1 не пройдена: " + Path.GetFileName(path));
                 if (File.Exists(path)) File.Replace(temporary, path, null);
@@ -284,7 +306,12 @@ namespace PotatoLauncher.Services
             string cachePath = Path.Combine(cacheDirectory, "version_manifest_v2.json");
             if (File.Exists(cachePath) && DateTime.UtcNow - File.GetLastWriteTimeUtc(cachePath) < TimeSpan.FromHours(6))
             {
-                try { return ReadJson(cachePath); }
+                try
+                {
+                    var cached = ReadJson(cachePath);
+                    ValidateManifest(cached);
+                    return cached;
+                }
                 catch { try { File.Delete(cachePath); } catch { } }
             }
             Uri uri;
@@ -295,17 +322,92 @@ namespace PotatoLauncher.Services
             {
                 using (var client = new WebClient())
                 {
-                    client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.50.0";
+                    client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.60.0";
                     client.DownloadFile(uri, temporary);
                 }
                 var parsed = ReadJson(temporary);
-                if (GetList(parsed, "versions").Count == 0)
-                    throw new InvalidDataException("Официальный каталог версий пуст или имеет неизвестный формат.");
+                ValidateManifest(parsed);
                 if (File.Exists(cachePath)) File.Replace(temporary, cachePath, null);
                 else File.Move(temporary, cachePath);
                 return parsed;
             }
             finally { if (File.Exists(temporary)) try { File.Delete(temporary); } catch { } }
+        }
+
+        private static void ValidateManifest(Dictionary<string, object> manifest)
+        {
+            if (manifest == null || GetObject(manifest, "latest") == null)
+                throw new InvalidDataException("Ответ Mojang не является корректным version manifest v2.");
+            var versions = GetList(manifest, "versions");
+            if (versions.Count < 1) throw new InvalidDataException("Каталог Mojang не содержит версий Minecraft.");
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var version in versions)
+            {
+                string id = GetString(version, "id");
+                string url = GetString(version, "url");
+                string sha1 = GetString(version, "sha1");
+                if (string.IsNullOrWhiteSpace(id) || id.Length > 64 ||
+                    id.Any(ch => !(char.IsLetterOrDigit(ch) || ch == '.' || ch == '_' || ch == '-')) || !ids.Add(id))
+                    throw new InvalidDataException("Каталог Mojang содержит пустой, повторяющийся или небезопасный ID версии.");
+                if (!IsOfficialMetadataUrl(url) || !IsSha1(sha1))
+                    throw new InvalidDataException("Каталог Mojang содержит недопустимый URL или SHA-1 для версии " + id + ".");
+            }
+        }
+
+        private static void ValidateVersionMetadata(Dictionary<string, object> meta, string expectedId)
+        {
+            if (meta == null || !string.Equals(GetString(meta, "id"), expectedId, StringComparison.Ordinal))
+                throw new InvalidDataException("JSON метаданных не соответствует выбранному ID версии.");
+            var client = GetObject(GetObject(meta, "downloads"), "client");
+            if (client == null) client = GetObject(GetObject(GetObject(meta, "mainJar"), "downloads"), "artifact");
+            if (client == null || !IsHttpsUrl(GetString(client, "url")) || !IsSha1(GetString(client, "sha1")))
+                throw new InvalidDataException("Метаданные версии не содержат корректный HTTPS-клиент и SHA-1.");
+            var assetIndex = GetObject(meta, "assetIndex");
+            if (assetIndex != null)
+            {
+                string assetId = GetString(assetIndex, "id");
+                if (string.IsNullOrWhiteSpace(assetId) || assetId.Length > 64 ||
+                    assetId.Any(ch => !(char.IsLetterOrDigit(ch) || ch == '.' || ch == '_' || ch == '-')) ||
+                    !IsHttpsUrl(GetString(assetIndex, "url")) || !IsSha1(GetString(assetIndex, "sha1")))
+                    throw new InvalidDataException("Метаданные версии содержат некорректный индекс ресурсов.");
+            }
+        }
+
+        private static bool IsHttpsUrl(string value)
+        {
+            Uri uri;
+            return Uri.TryCreate(value, UriKind.Absolute, out uri) && uri.Scheme == Uri.UriSchemeHttps;
+        }
+
+        private static bool IsOfficialMetadataUrl(string value)
+        {
+            Uri uri;
+            if (!Uri.TryCreate(value, UriKind.Absolute, out uri) || uri.Scheme != Uri.UriSchemeHttps) return false;
+            return string.Equals(uri.Host, "piston-meta.mojang.com", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(uri.Host, "launchermeta.mojang.com", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void DownloadHttpsToFile(Uri uri, string destination)
+        {
+            var request = (HttpWebRequest)WebRequest.Create(uri);
+            request.UserAgent = "PotatoLauncher/0.60.0";
+            request.AllowAutoRedirect = true;
+            request.MaximumAutomaticRedirections = 5;
+            request.Timeout = 30000;
+            request.ReadWriteTimeout = 30000;
+            using (var response = (HttpWebResponse)request.GetResponse())
+            {
+                if (response.ResponseUri == null || response.ResponseUri.Scheme != Uri.UriSchemeHttps)
+                    throw new WebException("Сервер перенаправил загрузку на небезопасный HTTP-адрес.");
+                using (var input = response.GetResponseStream())
+                using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    byte[] buffer = new byte[81920];
+                    int read;
+                    while ((read = input.Read(buffer, 0, buffer.Length)) > 0) output.Write(buffer, 0, read);
+                    output.Flush();
+                }
+            }
         }
 
         private static string SafeCombine(string root, string relativePath)
@@ -344,7 +446,7 @@ namespace PotatoLauncher.Services
         {
             using (var client = new WebClient())
             {
-                client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.50.0";
+                client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.60.0";
                 return Json.Deserialize<Dictionary<string, object>>(client.DownloadString(url));
             }
         }
