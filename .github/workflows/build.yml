@@ -77,5 +77,6 @@ jobs:
           name: PotatoLauncher-0.10.0-Windows
           if-no-files-found: error
           path: |
+            PotatoLauncher/bin/Release/PotatoLauncher.exe
             PotatoLauncher-0.10.0-Portable.zip
             Installer/PotatoLauncher-Setup-0.10.0.exe
