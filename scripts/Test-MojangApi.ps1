@@ -49,10 +49,50 @@ foreach ($entry in $targets) {
         throw "Client download descriptor is incomplete for $($entry.id)"
     }
     if ($meta.assetIndex) {
-        if ($meta.assetIndex.url -notmatch '^https://' -or $meta.assetIndex.sha1 -notmatch '^[0-9a-fA-F]{40}$') {
+        if ($meta.assetIndex.url -notmatch '^https://' -or $meta.assetIndex.sha1 -notmatch '^[0-9a-fA-F]{40}
+}
+Write-Host 'Mojang metadata API smoke test passed.'
+ -or
+            $meta.assetIndex.id -notmatch '^[A-Za-z0-9._-]{1,64}
+}
+Write-Host 'Mojang metadata API smoke test passed.'
+) {
             throw "Asset index descriptor is invalid for $($entry.id)"
         }
+        $indexResponse = Invoke-WebRequest -Uri $meta.assetIndex.url -UseBasicParsing -TimeoutSec 30
+        $indexBytes = [System.Text.Encoding]::UTF8.GetBytes($indexResponse.Content)
+        $indexSha = [System.Security.Cryptography.SHA1]::Create()
+        try { $indexActual = ([BitConverter]::ToString($indexSha.ComputeHash($indexBytes))).Replace('-', '').ToLowerInvariant() }
+        finally { $indexSha.Dispose() }
+        if ($indexActual -ne $meta.assetIndex.sha1.ToLowerInvariant()) {
+            throw "Asset index SHA-1 mismatch for $($entry.id)"
+        }
+        $index = $indexResponse.Content | ConvertFrom-Json
+        if (!$index.objects) { throw "Asset index has no objects for $($entry.id)" }
+        foreach ($asset in ($index.objects.PSObject.Properties | Select-Object -First 10)) {
+            if ($asset.Value.hash -notmatch '^[0-9a-fA-F]{40}
+}
+Write-Host 'Mojang metadata API smoke test passed.'
+ -or $asset.Value.size -lt 0) {
+                throw "Invalid asset object descriptor in $($entry.id): $($asset.Name)"
+            }
+        }
     }
-    Write-Host "OK $($entry.id): metadata SHA-1 verified; client URL and checksum present."
+    foreach ($library in $meta.libraries) {
+        if ($library.downloads.artifact) {
+            $artifact = $library.downloads.artifact
+            if ($artifact.url -notmatch '^https://' -or $artifact.path -match '(^/|(^|/)\.\.?(/|$)|\\)' -or
+                $artifact.sha1 -notmatch '^[0-9a-fA-F]{40}
+}
+Write-Host 'Mojang metadata API smoke test passed.'
+) {
+                throw "Invalid library artifact descriptor in $($entry.id): $($library.name)"
+            }
+        }
+        foreach ($rule in $library.rules) {
+            if ($rule.action -notin @('allow', 'disallow')) { throw "Invalid library rule action in $($entry.id)" }
+        }
+    }
+    Write-Host "OK $($entry.id): metadata, asset index, sample objects and library descriptors verified."
 }
 Write-Host 'Mojang metadata API smoke test passed.'
