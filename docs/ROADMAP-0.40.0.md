@@ -8,20 +8,20 @@ Make Minecraft installation predictable and diagnosable before adding more UI fe
 
 ### P0 — Version catalog and metadata
 - [ ] Introduce a version catalog model instead of reading ComboBox tags as the source of truth.
-- [ ] Load Mojang's version manifest once, cache it, and expose release/snapshot/old_beta/old_alpha groups.
+- [x] Cache Mojang's version manifest for six hours and reuse it during installation. (UI grouping/catalog selector remains planned.)
 - [ ] Preserve direct support for known historical IDs; report versions absent from official metadata instead of silently substituting another version.
-- [ ] Validate every metadata URL as HTTPS and every relative file path as rooted inside the selected game directory.
+- [x] Validate download URLs as HTTPS and constrain library paths to the selected game directory.
 - [ ] Add metadata schema checks and useful error messages for missing client downloads, libraries, asset indexes or mainClass.
 
 ### P0 — Reliable installer pipeline
 - [ ] Split installation into explicit stages: metadata, client, libraries, natives, asset index, assets, final validation.
 - [ ] Verify SHA-1/SHA-256 whenever metadata supplies a checksum; never claim a file is verified when no checksum exists.
-- [ ] Download to unique temporary files and atomically replace only after validation.
-- [ ] Reuse valid files already in the shared cache.
+- [x] Download to unique temporary files and replace destinations only after available hash validation.
+- [x] Reuse hash-valid files; asset objects are re-hashed instead of trusting file existence.
 - [ ] Limit concurrency to a configurable low-end default (2–3 workers).
 - [ ] Add cancellation and retry for transient network errors.
 - [ ] Record failed URL, destination, stage and exception in the log.
-- [ ] Write an install-complete marker only after all required stages succeed.
+- [x] Remove stale completion markers before repair and write a fresh marker atomically after success.
 
 ### P1 — Legacy compatibility
 - [ ] Build a compatibility matrix for Classic, Indev, Infdev, Alpha, Beta and Release.
