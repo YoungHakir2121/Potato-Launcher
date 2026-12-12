@@ -11,7 +11,8 @@ function Assert-Equal([string]$name, $expected, $actual) {
 }
 
 function New-ObjectMap {
-    return New-Object 'System.Collections.Generic.Dictionary[string,object]'
+    $result = New-Object 'System.Collections.Generic.Dictionary[string,object]'
+    return ,$result
 }
 
 function New-Rule([string]$action, $os, $features) {
@@ -19,13 +20,13 @@ function New-Rule([string]$action, $os, $features) {
     $rule.Add('action', $action)
     if ($null -ne $os) { $rule.Add('os', $os) }
     if ($null -ne $features) { $rule.Add('features', $features) }
-    return $rule
+    return ,$rule
 }
 
 function New-MetadataItem($rules) {
     $item = New-ObjectMap
     $item.Add('rules', $rules)
-    return $item
+    return ,$item
 }
 
 $noRules = New-ObjectMap
