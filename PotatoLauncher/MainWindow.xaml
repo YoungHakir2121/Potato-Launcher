@@ -248,6 +248,8 @@
                                         <ComboBoxItem Content="512 МБ · минимум" Tag="512"/>
                                         <ComboBoxItem Content="768 МБ · рекомендуется" Tag="768"/>
                                         <ComboBoxItem Content="1024 МБ" Tag="1024"/>
+                                        <ComboBoxItem Content="1536 МБ" Tag="1536"/>
+                                        <ComboBoxItem Content="2048 МБ" Tag="2048"/>
                                     </ComboBox>
                                     <TextBlock Text="На компьютере с 4 ГБ RAM не стоит выделять игре всю память — Windows тоже нужна RAM."
                                                FontSize="11" Foreground="{StaticResource TextMuted}" Margin="0,8,0,0"/>
