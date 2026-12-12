@@ -11,7 +11,7 @@ namespace PotatoLauncher.Services
         public static string InstallClient(string javaPath, string gameDirectory, string minecraftVersion, string forgeVersion, Action<string> report)
         {
             if (string.IsNullOrWhiteSpace(javaPath) || !File.Exists(javaPath)) throw new FileNotFoundException("Java не найдена.", javaPath);
-            if (string.IsNullOrWhiteSpace(minecraftVersion) || string.IsNullOrWhiteSpace(forgeVersion)) throw new ArgumentException("Не указана версия Minecraft или Forge.");
+            if (!IsSafeVersion(minecraftVersion) || !IsSafeVersion(forgeVersion)) throw new ArgumentException("Некорректная версия Minecraft или Forge.");
             Directory.CreateDirectory(gameDirectory);
             string fullVersion = minecraftVersion + "-" + forgeVersion;
             string installerDir = Path.Combine(AppPaths.RuntimeDirectory, "installers");
@@ -21,7 +21,7 @@ namespace PotatoLauncher.Services
             if (!File.Exists(installer) || new FileInfo(installer).Length < 10000)
             {
                 report("Загрузка официального Forge Installer " + fullVersion + "...");
-                using (var wc = new WebClient()) { wc.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.8.0"; wc.DownloadFile(url, installer); }
+                NetworkDownloadService.DownloadInstaller(url, installer, 10000);
             }
             report("Установка Forge " + fullVersion + " в выбранный экземпляр...");
             var start = new ProcessStartInfo
@@ -57,6 +57,12 @@ namespace PotatoLauncher.Services
                 if (!found && !File.Exists(expected)) throw new InvalidDataException("Forge Installer завершился, но профиль Forge не найден.\n" + output);
             }
             return Path.GetFileName(Path.GetDirectoryName(expected));
+        }
+        private static bool IsSafeVersion(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value) || value.Length > 64) return false;
+            foreach (char c in value) if (!(char.IsLetterOrDigit(c) || c == '.' || c == '-' || c == '_' || c == '+')) return false;
+            return true;
         }
     }
 }
