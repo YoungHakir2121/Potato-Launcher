@@ -93,7 +93,7 @@ namespace PotatoLauncher.Services
 
             var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
-                {"${natives_directory}", nativesRoot}, {"${launcher_name}", "PotatoLauncher"}, {"${launcher_version}", "0.10.0"},
+                {"${natives_directory}", nativesRoot}, {"${launcher_name}", "PotatoLauncher"}, {"${launcher_version}", "0.10.1"},
                 {"${classpath}", string.Join(Path.PathSeparator.ToString(), classpath)}, {"${classpath_separator}", Path.PathSeparator.ToString()},
                 {"${library_directory}", Path.Combine(gameRoot, "libraries")}, {"${version_name}", Get(top, "id")},
                 {"${game_directory}", gameRoot}, {"${assets_root}", assetsRoot}, {"${assets_index_name}", assetIndex},
