@@ -13,21 +13,30 @@ Turn the current installer into a cancellable, observable and recoverable pipeli
 - [x] Generate SHA-256 checksums for Windows build packages.
 - [x] Add CI concurrency cancellation so newer commits supersede older builds.
 
+## Additional 0.60.0 hardening
+- [x] Add a Cancel button for Minecraft installation; cancellation aborts the active HTTP request and cleans temporary files.
+- [x] Display per-file progress, transfer rate and estimated remaining time.
+- [x] Retry transient network failures up to three attempts with increasing waits; permanent HTTP errors and hash mismatches fail immediately.
+- [x] Preserve a previous install marker until the new install completes.
+- [x] Harden modern launch metadata paths, library downloads and native archive extraction.
+- [x] Publish SHA-256SUMS.txt as a release asset.
+- [x] Expand CI checks to download and hash-check asset indexes and validate representative library descriptors.
+
 ## P0 — Installation engine
-- [ ] Introduce a shared install operation context: operation ID, cancellation token, stage, current item, completed bytes and total bytes.
-- [ ] Add cancellation from UI through manifest lookup, downloads, hash checks, extraction and finalization.
-- [ ] Report determinate byte progress where Content-Length is known; show indeterminate progress otherwise.
-- [ ] Show current stage/file, downloaded/total MB, speed and estimated time only when enough data exists.
-- [ ] Add bounded exponential retry for transient HTTP/network/5xx/timeouts; never retry invalid metadata, 4xx (except 408/429), or hash mismatch without re-fetching metadata.
+- [ ] Introduce a shared install operation context with operation ID and aggregate progress (the current implementation passes a cancellation token and per-file byte progress).
+- [x] Add cancellation from UI through manifest lookup, downloads, hash checks, extraction and finalization.
+- [x] Report per-file byte progress when Content-Length is known; show indeterminate progress otherwise.
+- [x] Show current file, downloaded/total MB, transfer speed and estimated time when measurable (aggregate progress across files remains open).
+- [x] Add three-attempt exponential retry for transient HTTP/network/5xx/timeouts and 408/429; do not retry permanent 4xx or hash mismatch.
 - [ ] Resume partial downloads only when server range support and validator (ETag/Last-Modified) make it safe; otherwise restart cleanly.
-- [ ] Ensure cancellation/failure cleans temporary files and never leaves success markers; preserve last known-good install during repair.
+- [x] Ensure cancellation/failure cleans temporary downloads and preserves the previous install marker; atomic replacement occurs only after verification.
 - [ ] Add a Repair action that revalidates files against metadata and downloads only missing/corrupt content.
 
 ## P0 — Metadata and compatibility
 - [x] Validate manifest structure, unique/safe version IDs, official metadata hosts and SHA-1 fields; validate selected version ID, client descriptor and asset-index descriptor. Full schema validation for every library/object remains open.
-- [ ] Validate asset index IDs, object hashes/sizes, library coordinates, URLs and rule structures.
+- [x] Validate asset-index IDs, sample object hashes/sizes, library artifact URLs/paths/checksums and rule actions in CI; full exhaustive validation remains open.
 - [x] Enforce HTTPS after redirects in the legacy installer; reject HTTP downgrade.
-- [ ] Implement complete Mojang library rules for OS, architecture and feature flags (legacy installer now checks Windows, architecture and OS-version regex; full feature-flag evaluation remains open).
+- [ ] Complete Mojang library rules for all OS targets (Windows matching, architecture regex, OS-version regex and disabled-feature behavior implemented; non-Windows targets remain unsupported).
 - [ ] Separate legacy and modern argument expansion; support both legacy minecraftArguments and modern arguments safely.
 - [ ] Add explicit compatibility handling for Classic/Indev/Infdev/Alpha/Beta/Release; clearly label unsupported metadata rather than guessing.
 - [ ] Verify Java major version and architecture against selected Minecraft version; explain mismatches before launch.
@@ -50,7 +59,7 @@ Turn the current installer into a cancellable, observable and recoverable pipeli
 - [ ] Add safe JVM preset selection (conservative defaults, user-editable advanced arguments).
 
 ## P1 — Tests and release confidence
-- [ ] Add automated tests for URL/redirect policy, path containment, metadata validation, hashes, retries, cancellation and archive limits.
+- [ ] Add isolated automated unit tests for URL/redirect policy, path containment, retries and cancellation (CI now has live API checks and the implementation includes runtime guards).
 - [ ] Use local test HTTP fixtures for timeout, 404, 429, 500, interrupted transfer, wrong hash and range-resume cases.
 - [ ] Add metadata fixtures for representative Classic/Alpha/Beta/Release versions and modern argument formats.
 - [x] Run a live Mojang metadata API smoke test before packaging; unit/fixture tests and failure-result upload remain open.
