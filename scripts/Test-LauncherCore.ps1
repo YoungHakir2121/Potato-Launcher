@@ -22,7 +22,7 @@ function New-Rule([string]$action, $os, $features) {
     return $rule
 }
 
-function New-Item($rules) {
+function New-MetadataItem($rules) {
     $item = New-ObjectMap
     $item.Add('rules', $rules)
     return $item
@@ -33,6 +33,14 @@ if (-not [PotatoLauncher.Services.LaunchRuleEvaluator]::IsAllowed(
     $noRules, 'windows', 'x86_64', '10.0.19045',
     (New-Object 'System.Collections.Generic.Dictionary[string,bool]'), $true)) {
     throw 'An entry without rules must be allowed.'
+}
+
+$malformedRules = New-ObjectMap
+$malformedRules.Add('rules', 'not-an-array')
+if ([PotatoLauncher.Services.LaunchRuleEvaluator]::IsAllowed(
+    $malformedRules, 'windows', 'x86_64', '10.0.19045',
+    (New-Object 'System.Collections.Generic.Dictionary[string,bool]'), $true)) {
+    throw 'Malformed rule metadata must fail closed.'
 }
 
 $features = New-Object 'System.Collections.Generic.Dictionary[string,bool]'
@@ -60,7 +68,7 @@ $falseFeature.Add('has_custom_resolution', $false)
 $featureRules = New-Object System.Collections.ArrayList
 [void]$featureRules.Add((New-Rule 'allow' $null $falseFeature))
 if (-not [PotatoLauncher.Services.LaunchRuleEvaluator]::IsAllowed(
-    (New-Item $featureRules), 'windows', 'x86_64', '10.0.19045', $features, $true)) {
+    (New-MetadataItem $featureRules), 'windows', 'x86_64', '10.0.19045', $features, $true)) {
     throw 'A rule requiring a disabled feature must pass.'
 }
 
@@ -69,7 +77,7 @@ $trueFeature.Add('has_custom_resolution', $true)
 $trueFeatureRules = New-Object System.Collections.ArrayList
 [void]$trueFeatureRules.Add((New-Rule 'allow' $null $trueFeature))
 if ([PotatoLauncher.Services.LaunchRuleEvaluator]::IsAllowed(
-    (New-Item $trueFeatureRules), 'windows', 'x86_64', '10.0.19045', $features, $true)) {
+    (New-MetadataItem $trueFeatureRules), 'windows', 'x86_64', '10.0.19045', $features, $true)) {
     throw 'A rule requiring an unavailable feature must be rejected.'
 }
 
@@ -77,7 +85,7 @@ $orderedRules = New-Object System.Collections.ArrayList
 [void]$orderedRules.Add((New-Rule 'allow' $null $null))
 [void]$orderedRules.Add((New-Rule 'disallow' $windows $null))
 if ([PotatoLauncher.Services.LaunchRuleEvaluator]::IsAllowed(
-    (New-Item $orderedRules), 'windows', 'x86_64', '10.0.19045', $features, $true)) {
+    (New-MetadataItem $orderedRules), 'windows', 'x86_64', '10.0.19045', $features, $true)) {
     throw 'The last matching Mojang rule must determine the result.'
 }
 
