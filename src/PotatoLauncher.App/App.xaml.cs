@@ -7,6 +7,7 @@ using PotatoLauncher.Infrastructure.Catalog;
 using PotatoLauncher.Infrastructure.Storage;
 using PotatoLauncher.LauncherEngine.Install;
 using PotatoLauncher.LauncherEngine.Launch;
+using PotatoLauncher.LauncherEngine.Loaders;
 using PotatoLauncher.App.ViewModels;
 
 namespace PotatoLauncher.App;
@@ -38,14 +39,21 @@ public partial class App : Application
             };
             var catalog = new VersionCatalogService(sources, catalogStore);
 
-            var installer = new MinecraftInstallService(_httpClient, catalogStore, paths.GameDirectory);
-            var launcher = new MinecraftLaunchService(installer, new MinecraftProcessLauncher());
+            var loaderService = new MinecraftLoaderService(_httpClient);
+            var launcher = new MinecraftLaunchService(
+                gameRoot => new MinecraftInstallService(_httpClient, catalogStore, gameRoot),
+                loaderService,
+                new MinecraftProcessLauncher());
+
             var viewModel = new MainViewModel(
                 catalog,
                 new JsonAccountStore(paths.AccountsFile),
                 new OfflineAccountService(),
                 launcher,
-                JavaRuntimeLocator.Find());
+                JavaRuntimeLocator.Find(),
+                new JsonInstanceStore(paths.InstancesDirectory),
+                paths.InstancesDirectory,
+                loaderService);
 
             var window = new MainWindow { DataContext = viewModel };
             MainWindow = window;
