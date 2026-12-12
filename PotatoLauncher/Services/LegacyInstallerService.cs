@@ -618,6 +618,6 @@ namespace PotatoLauncher.Services
         {
             object value; return d != null && d.TryGetValue(key, out value) && value != null ? Convert.ToString(value) : "";
         }
-        private static string Quote(string value) { return "\"" + (value ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""; }
+        private static string Quote(string value) { return ProcessArgumentEscaping.Quote(value); }
     }
 }
