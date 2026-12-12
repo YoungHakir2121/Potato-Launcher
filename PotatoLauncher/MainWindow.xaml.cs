@@ -56,13 +56,8 @@ namespace PotatoLauncher
             StatusText.Text = "Загрузка официального каталога Mojang…";
             try
             {
-                string json;
-                using (var client = new WebClient())
-                {
-                    client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.60.0";
-                    client.Encoding = System.Text.Encoding.UTF8;
-                    json = await client.DownloadStringTaskAsync("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json");
-                }
+                string json = await Task.Run(() =>
+                    NetworkDownloadService.DownloadText("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"));
 
                 var serializer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
                 var manifest = serializer.Deserialize<Dictionary<string, object>>(json);
