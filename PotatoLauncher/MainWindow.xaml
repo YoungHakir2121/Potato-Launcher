@@ -388,7 +388,7 @@
                                FontSize="10" Foreground="#6F7A89" Margin="0,4,0,0"/>
                 </StackPanel>
                 <Button x:Name="InstallButton" Grid.Column="1"
-                        Content="Установить версию" Click="Install_Click"
+                        Content="Установить / восстановить" Click="Install_Click"
                         MinWidth="142"/>
                 <Button x:Name="CancelInstallButton" Grid.Column="2"
                         Content="Отмена" Click="CancelInstall_Click"
