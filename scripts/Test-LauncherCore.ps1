@@ -54,7 +54,7 @@ $windows.Add('arch', 'x86_64')
 
 $rules = New-Object System.Collections.ArrayList
 [void]$rules.Add((New-Rule 'allow' $windows $null))
-$osItem = New-Item $rules
+$osItem = New-MetadataItem $rules
 if (-not [PotatoLauncher.Services.LaunchRuleEvaluator]::IsAllowed(
     $osItem, 'windows', 'x86_64', '10.0.19045', $features, $true)) {
     throw 'A matching Windows x64 allow rule must pass.'
