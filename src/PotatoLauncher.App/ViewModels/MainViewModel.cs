@@ -67,7 +67,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _catalog = catalog;
         _accountStore = accountStore;
         _accountService = accountService;
-        RefreshCommand = new AsyncCommand(RefreshCatalogAsync, () => !IsRefreshing);
+        RefreshCommand = new AsyncCommand(() => RefreshCatalogAsync(), () => !IsRefreshing);
         CreateAccountCommand = new RelayCommand(CreateAccount);
     }
 

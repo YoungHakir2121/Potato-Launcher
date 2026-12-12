@@ -30,11 +30,11 @@ Not implemented yet:
 
 Requires .NET 10 SDK and Windows for the WPF app.
 
-\`\`\`powershell
+~~~powershell
 dotnet restore PotatoLauncher.sln
 dotnet build PotatoLauncher.sln -c Release
 dotnet test tests/PotatoLauncher.Tests/PotatoLauncher.Tests.csproj -c Release
-\`\`\`
+~~~
 
 ## Mojang catalog behavior
 
