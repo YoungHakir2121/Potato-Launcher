@@ -215,7 +215,7 @@ public sealed class MinecraftInstallServiceTests
             var result = await installer.InstallAsync(loaderVersion, account, java);
 
             var installedFabric = Path.Combine(
-                gameRoot, "libraries", "net.fabricmc", "fabric-loader", "0.16.9",
+                gameRoot, "libraries", "net", "fabricmc", "fabric-loader", "0.16.9",
                 "fabric-loader-0.16.9.jar");
             Assert.True(File.Exists(installedFabric));
             Assert.Contains(installedFabric, result.ClassPath, StringComparison.OrdinalIgnoreCase);
