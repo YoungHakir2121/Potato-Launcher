@@ -107,7 +107,7 @@
                                    Foreground="{StaticResource ForegroundMuted}" />
                         <TextBlock Text="{Binding Versions.Count, StringFormat={}{0} версий в каталоге}"
                                    FontSize="16" FontWeight="SemiBold" Margin="0,4,0,0" />
-                        <TextBlock Text="{Binding SelectedInstance.MinecraftVersionId, StringFormat=Версия экземпляра: {0}}"
+                        <TextBlock Text="{Binding SelectedInstance.MinecraftVersionId, StringFormat='Версия экземпляра: {0}'}"
                                    FontSize="10" Foreground="{StaticResource ForegroundMuted}" />
                     </StackPanel>
                     <StackPanel Grid.Column="2">
