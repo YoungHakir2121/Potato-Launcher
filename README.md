@@ -47,6 +47,14 @@ Run `build-portable.bat` on Windows. Copy the complete `Portable` folder to a US
 - Minecraft files are downloaded according to version metadata and hashes where available.
 - Do not install modpacks from untrusted sources; mods are third-party executable code.
 
+## GitHub Releases
+
+Pushing a version tag such as `v0.10.1` starts the Windows build and, after a successful build, publishes these files to the GitHub Release:
+- `PotatoLauncher-0.10.1-Portable.zip`
+- `PotatoLauncher-Setup-0.10.1.exe`
+
+The regular branch build continues to upload downloadable workflow artifacts. A Release is created only for a pushed `v*` tag.
+
 ## Build in the cloud (without Visual Studio on your laptop)
 
 The repository includes `.github/workflows/build.yml`. After uploading this project to a GitHub repository:
