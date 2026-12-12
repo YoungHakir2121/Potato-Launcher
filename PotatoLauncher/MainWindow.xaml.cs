@@ -364,7 +364,7 @@ namespace PotatoLauncher
             }
             string instanceDir = Path.Combine(InstancesRoot, instance);
             string infoPath = Path.Combine(instanceDir, "potato-instance.json");
-            InstallLoaderButton.IsEnabled = false;
+            SetGameActionsBusy(true);
             try
             {
                 var info = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(infoPath));
@@ -406,12 +406,21 @@ namespace PotatoLauncher
                 LauncherLogService.Error("Mod loader installation failed.", ex);
                 MessageBox.Show(ex.Message, "Установка загрузчика", MessageBoxButton.OK, MessageBoxImage.Error);
             }
-            finally { InstallLoaderButton.IsEnabled = true; }
+            finally { SetGameActionsBusy(false); }
+        }
+
+        private void SetGameActionsBusy(bool busy)
+        {
+            bool enabled = !busy;
+            if (InstallButton != null) InstallButton.IsEnabled = enabled;
+            if (LaunchButton != null) LaunchButton.IsEnabled = enabled;
+            if (ImportModpackButton != null) ImportModpackButton.IsEnabled = enabled;
+            if (InstallLoaderButton != null) InstallLoaderButton.IsEnabled = enabled;
         }
 
         private void ImportModpackButtonBusy(bool busy)
         {
-            if (ImportModpackButton != null) ImportModpackButton.IsEnabled = !busy;
+            SetGameActionsBusy(busy);
         }
 
         private void DetectJava_Click(object sender, RoutedEventArgs e)
@@ -445,6 +454,7 @@ namespace PotatoLauncher
                 SettingsService.Save(_settings);
                 UpdateJavaStatus();
                 StatusText.Text = "Java " + major + " установлена и выбрана для запуска.";
+                LauncherLogService.Info("Installed Java " + major + " at " + installed + ".");
                 MessageBox.Show("Java " + major + " успешно установлена локально:\n" + installed +
                     "\n\nЛаунчер будет использовать эту Java, системная установка не изменяется.",
                     "Установка Java завершена", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -600,8 +610,7 @@ namespace PotatoLauncher
                 MessageBox.Show("Укажи папку игры.", "Установка", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-            InstallButton.IsEnabled = false;
-            LaunchButton.IsEnabled = false;
+            SetGameActionsBusy(true);
             CancelInstallButton.IsEnabled = true;
             InstallProgressBar.Value = 0;
             InstallProgressBar.IsIndeterminate = true;
@@ -658,8 +667,7 @@ namespace PotatoLauncher
             {
                 if (_installCancellation != null) { _installCancellation.Dispose(); _installCancellation = null; }
                 CancelInstallButton.IsEnabled = false;
-                InstallButton.IsEnabled = true;
-                LaunchButton.IsEnabled = true;
+                SetGameActionsBusy(false);
             }
         }
 
@@ -684,7 +692,13 @@ namespace PotatoLauncher
                     return;
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                LauncherLogService.Error("Could not verify whether a previous Minecraft process is still running.", ex);
+                MessageBox.Show("Не удалось проверить состояние предыдущего процесса Minecraft. Закрой игру или перезапусти лаунчер перед новым запуском.",
+                    "Проверка процесса", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
 
             string name = (PlayerNameBox.Text ?? "").Trim();
             if (!OfflineAccountService.IsValidUsername(name))
@@ -757,10 +771,7 @@ namespace PotatoLauncher
                         UpdateJavaStatus();
                     }
                     string javaForLaunch = _javaPath;
-                    LaunchButton.IsEnabled = false;
-                    InstallButton.IsEnabled = false;
-                    ImportModpackButton.IsEnabled = false;
-                    InstallLoaderButton.IsEnabled = false;
+                    SetGameActionsBusy(true);
                     try
                     {
                         Process gameProcess = await Task.Run(() => ModernLaunchService.Launch(gameRoot, launchVersionId, javaForLaunch,
@@ -770,10 +781,7 @@ namespace PotatoLauncher
                     }
                     finally
                     {
-                        LaunchButton.IsEnabled = true;
-                        InstallButton.IsEnabled = true;
-                        ImportModpackButton.IsEnabled = true;
-                        InstallLoaderButton.IsEnabled = true;
+                        SetGameActionsBusy(false);
                     }
                 }
                 else
