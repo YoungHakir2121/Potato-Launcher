@@ -80,7 +80,15 @@ namespace PotatoLauncher.Services
                 }
             }
             string mainClass = Get(top, "mainClass");
-            if (string.IsNullOrEmpty(mainClass)) throw new InvalidDataException("В профиле отсутствует mainClass.");
+            if (string.IsNullOrEmpty(mainClass))
+            {
+                foreach (var inherited in chain.Skip(1))
+                {
+                    mainClass = Get(inherited, "mainClass");
+                    if (!string.IsNullOrEmpty(mainClass)) break;
+                }
+            }
+            if (string.IsNullOrEmpty(mainClass)) throw new InvalidDataException("В профиле и его родительских версиях отсутствует mainClass.");
             string assetIndex = Get(Obj(baseMeta, "assetIndex"), "id");
             string gameAssets = GetLegacyGameAssetsDirectory(gameRoot, assetsRoot, assetIndex);
             string loggingPath = "";
