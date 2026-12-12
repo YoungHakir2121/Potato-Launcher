@@ -103,7 +103,7 @@ namespace PotatoLauncher.Services
                     try
                     {
                         if (File.Exists(temporary)) File.Delete(temporary);
-                        using (var wc = new WebClient()) { wc.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.10.1"; wc.DownloadFile(downloadUri, temporary); }
+                        using (var wc = new WebClient()) { wc.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.30.0"; wc.DownloadFile(downloadUri, temporary); }
                         bool valid = !string.IsNullOrEmpty(sha1)
                             ? Hash(temporary, false).Equals(sha1, StringComparison.OrdinalIgnoreCase)
                             : Hash(temporary, true).Equals(sha512, StringComparison.OrdinalIgnoreCase);
