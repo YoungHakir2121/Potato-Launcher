@@ -36,7 +36,7 @@ namespace PotatoLauncher.Services
                     }
             }
             catch { }
-            return cpu + " • " + gpu + " • " + ram + " • " + Environment.OSVersion.Platform;
+            return cpu + " • " + gpu + " • " + ram + " • " + Environment.OSVersion.VersionString;
         }
 
         public static string GetReport()
