@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Threading;
 using System.Threading.Tasks;
 using System.IO;
+using System.Net;
 using System.Collections.Generic;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
@@ -44,6 +45,7 @@ namespace PotatoLauncher
                 OfflineUuidText.Text = "UUID: " + _settings.OfflineUuid;
             RefreshInstances();
             UpdateJavaStatus();
+            LoadMojangCatalogAsync();
         }
 
         private async void LoadHardwareSummary()
