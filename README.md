@@ -1,8 +1,8 @@
-# Potato Launcher 0.10.0
+# Potato Launcher 0.10.1
 
 Portable-first WPF Minecraft launcher for Windows. Targets .NET Framework 4.8.
 
-## 0.10.0 changes
+## 0.10.1 changes
 
 - Added local Java runtime slots for Java 8, 17 and 21 using Eclipse Adoptium binary API.
 - Java runtimes are stored under `data/runtime/java8`, `java17` and `java21` and do not modify PATH or system Java.
@@ -16,7 +16,7 @@ Portable-first WPF Minecraft launcher for Windows. Targets .NET Framework 4.8.
 1. Install Visual Studio Build Tools with the .NET desktop build tools and .NET Framework 4.8 targeting pack.
 2. Install Inno Setup 6.
 3. Run `build-installer.bat` on Windows.
-4. The generated installer is `Installer/PotatoLauncher-Setup-0.10.0.exe`.
+4. The generated installer is `Installer/PotatoLauncher-Setup-0.10.1.exe`.
 
 The installer runs per-user (`PrivilegesRequired=lowest`) and defaults to data in `%LOCALAPPDATA%\PotatoLauncher`. During setup the user can select portable mode; the installer then writes `portable.flag`, so data is stored in `data` beside the EXE if that directory is writable. If not writable, the application safely falls back to LocalAppData.
 
@@ -54,6 +54,6 @@ The repository includes `.github/workflows/build.yml`. After uploading this proj
 1. Open the repository on GitHub and select **Actions**.
 2. Select **Build Potato Launcher** and press **Run workflow** (or push a commit to `main`/`master`).
 3. Wait for the workflow to finish successfully.
-4. Open the completed run and download the artifact **PotatoLauncher-0.10.0-Windows**. It contains the portable ZIP and the setup EXE.
+4. Open the completed run and download the artifact **PotatoLauncher-0.10.1-Windows**. It contains the portable ZIP and the setup EXE.
 
 The compilation runs on a GitHub-hosted Windows machine; Visual Studio does not need to be installed on your Packard Bell laptop. A GitHub account and a repository containing these project files are required. The workflow builds the source; it does not prove the launcher has been tested in-game.
