@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>PotatoLauncher</AssemblyName>
+    <RootNamespace>PotatoLauncher.App</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\PotatoLauncher.Core\PotatoLauncher.Core.csproj" />
+    <ProjectReference Include="..\PotatoLauncher.Infrastructure\PotatoLauncher.Infrastructure.csproj" />
+    <ProjectReference Include="..\PotatoLauncher.LauncherEngine\PotatoLauncher.LauncherEngine.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,36 @@
+name: Potato Launcher 2.0
+
+on:
+  push:
+    branches: [rewrite-v2]
+  pull_request:
+    branches: [rewrite-v2]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore PotatoLauncher.sln
+
+      - name: Build
+        run: dotnet build PotatoLauncher.sln --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test tests/PotatoLauncher.Tests/PotatoLauncher.Tests.csproj --configuration Release --no-build --logger "trx;LogFileName=potato-tests.trx"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: potato-v2-test-results
+          path: "**/TestResults/*.trx"
