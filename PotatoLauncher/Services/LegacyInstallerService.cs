@@ -205,7 +205,7 @@ namespace PotatoLauncher.Services
             if (string.IsNullOrEmpty(mainClass)) throw new InvalidOperationException("В метаданных отсутствует mainClass.");
 
             var args = new StringBuilder();
-            args.Append("-Xms256M -Xmx").Append(Math.Max(512, Math.Min(memoryMb, 1536))).Append("M ");
+            args.Append("-Xms256M -Xmx").Append(Math.Max(512, Math.Min(memoryMb, 2048))).Append("M ");
             args.Append("-Djava.library.path=").Append(Quote(nativesDir)).Append(' ');
             args.Append("-cp ").Append(Quote(string.Join(Path.PathSeparator.ToString(), cp))).Append(' ');
             args.Append(Quote(mainClass));
@@ -526,7 +526,7 @@ namespace PotatoLauncher.Services
             string message, Action<InstallProgress> progress)
         {
             var request = (HttpWebRequest)WebRequest.Create(uri);
-            request.UserAgent = "PotatoLauncher/0.60.0";
+            request.UserAgent = "PotatoLauncher/0.61.0";
             request.AllowAutoRedirect = true;
             request.MaximumAutomaticRedirections = 5;
             request.Timeout = 120000;
@@ -594,7 +594,7 @@ namespace PotatoLauncher.Services
         {
             using (var client = new WebClient())
             {
-                client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.60.0";
+                client.Headers[HttpRequestHeader.UserAgent] = "PotatoLauncher/0.61.0";
                 return Json.Deserialize<Dictionary<string, object>>(client.DownloadString(url));
             }
         }
@@ -618,6 +618,6 @@ namespace PotatoLauncher.Services
         {
             object value; return d != null && d.TryGetValue(key, out value) && value != null ? Convert.ToString(value) : "";
         }
-        private static string Quote(string value) { return "\"" + (value ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""; }
+        private static string Quote(string value) { return ProcessArgumentEscaping.Quote(value); }
     }
 }

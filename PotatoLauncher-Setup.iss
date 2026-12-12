@@ -1,5 +1,5 @@
 #define MyAppName "Potato Launcher"
-#define MyAppVersion "0.60.0"
+#define MyAppVersion "0.61.0"
 #define MyAppPublisher "Potato Launcher Project"
 #define MyAppExeName "PotatoLauncher.exe"
 
@@ -12,7 +12,7 @@ DefaultDirName={localappdata}\Programs\PotatoLauncher
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir=Installer
-OutputBaseFilename=PotatoLauncher-Setup-0.60.0
+OutputBaseFilename=PotatoLauncher-Setup-0.61.0
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
