@@ -264,7 +264,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _physicalMemory = physicalMemory;
         _lowResourceMode = settings.LowResourceMode;
         RefreshMemoryBudget();
-        _selectedMemoryMb = _recommendedMemoryMb;
+        SelectedMemoryMb = _recommendedMemoryMb;
 
         RefreshCommand = new AsyncCommand(() => RefreshCatalogAsync(), () => !IsRefreshing && !IsLaunching);
         CreateAccountCommand = new RelayCommand(CreateAccount);

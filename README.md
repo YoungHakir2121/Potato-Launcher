@@ -98,7 +98,7 @@ Low Resource Mode does not disable checksum verification, offline support, the s
 
 The launcher reads total and currently available physical RAM from Windows. Its recommendation reserves at least 2 GiB or 45% of total physical memory for Windows and other applications, and reserves a further 768 MiB from the currently available amount. Recommendations are rounded down to 256 MiB and capped at 1.5 GiB in Low Resource Mode or 4 GiB in Normal Mode. The minimum offered heap is 512 MiB.
 
-These figures are conservative launcher policy, not Minecraft metadata requirements. Minecraft does not publish a universal minimum heap for every loader/modpack. You can choose a preset and save it per instance; the launch-time value is clamped again against the current available-memory estimate. A large modpack may need more memory, while a heavily loaded PC may have less free memory than it had when the launcher started.
+These figures are conservative launcher policy, not Minecraft metadata requirements. Minecraft does not publish a universal minimum heap for every loader/modpack. You can choose a preset or type a custom whole-number MiB value, then save it per instance; invalid text is rejected, and the launch-time value is clamped again against the current available-memory estimate. A large modpack may need more memory, while a heavily loaded PC may have less free memory than it had when the launcher started.
 
 ### Shared immutable content cache
 
