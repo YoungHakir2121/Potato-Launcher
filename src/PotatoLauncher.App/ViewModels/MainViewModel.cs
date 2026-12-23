@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using PotatoLauncher.Infrastructure.Storage;
 using PotatoLauncher.App.Commands;
@@ -27,6 +28,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private readonly string _instancesRoot;
     private readonly MinecraftLoaderService _loaderService;
     private readonly JavaRuntimeManager _javaRuntimeManager;
+    private readonly LauncherSettingsStore _settingsStore;
+    private readonly DownloadScheduler _downloadScheduler;
+    private readonly SharedContentCache _sharedContentCache;
+    private PhysicalMemoryInfo _physicalMemory;
+    private int _recommendedMemoryMb;
+    private int _maximumSafeMemoryMb;
     private CancellationTokenSource? _launchCancellation;
     private string _javaExecutable = "";
     private readonly Dictionary<Guid, Process> _gameProcesses = [];
@@ -40,6 +47,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private string _status = "Подготовка каталога версий…";
     private bool _isRefreshing;
     private bool _isLaunching;
+    private bool _lowResourceMode;
+    private int _selectedMemoryMb;
+    private int? _selectedMemoryPreset;
+    private string _manualMemoryText = "1024";
+    private string _cacheUsageText = "Shared cache usage has not been measured.";
 
     public ObservableCollection<VersionEntry> Versions { get; } = [];
     public ObservableCollection<OfflineAccount> Accounts { get; } = [];
@@ -54,8 +66,15 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public ICommand BrowseJavaCommand { get; }
     public ICommand AutomaticJavaCommand { get; }
     public ICommand CancelOperationCommand { get; }
+    public ICommand ApplyPerformanceSettingsCommand { get; }
+    public ICommand SaveMemoryCommand { get; }
+    public ICommand InspectCacheCommand { get; }
+    public ICommand PruneCacheCommand { get; }
+    public ICommand DeleteInstanceCommand { get; }
+    public IReadOnlyList<int> MemoryOptions { get; private set; } = Array.Empty<int>();
 
     public event PropertyChangedEventHandler? PropertyChanged;
+    public event EventHandler? CachedDataReady;
 
     public VersionEntry? SelectedVersion
     {
@@ -72,14 +91,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 return;
 
             JavaExecutable = value?.JavaExecutable ?? "";
+            SelectedMemoryMb = value?.MemoryMb ?? _recommendedMemoryMb;
             if (value is null)
                 return;
 
-            var matchingVersion = Versions
-                .Where(x => x.IsInstallable &&
-                    string.Equals(x.Id, value.MinecraftVersionId, StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(x => x.Source == VersionSource.Mojang)
-                .FirstOrDefault();
+            var matchingVersion = FindInstallableVersion(value.MinecraftVersionId);
             if (matchingVersion is not null)
                 SelectedVersion = matchingVersion;
         }
@@ -147,6 +163,78 @@ public sealed class MainViewModel : INotifyPropertyChanged
         ? "Java: automatic (selected from Minecraft metadata)"
         : "Java: " + JavaExecutable;
 
+    public bool LowResourceMode
+    {
+        get => _lowResourceMode;
+        set
+        {
+            if (!SetField(ref _lowResourceMode, value))
+                return;
+            RefreshMemoryBudget();
+            SelectedMemoryMb = ClampSelectedMemory(SelectedMemoryMb);
+        }
+    }
+
+    public int SelectedMemoryMb
+    {
+        get => _selectedMemoryMb;
+        set
+        {
+            if (!SetField(ref _selectedMemoryMb, value))
+                return;
+
+            var text = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (_manualMemoryText != text)
+            {
+                _manualMemoryText = text;
+                OnPropertyChanged(nameof(ManualMemoryText));
+            }
+
+            int? preset = MemoryOptions.Contains(value) ? value : null;
+            if (_selectedMemoryPreset != preset)
+            {
+                _selectedMemoryPreset = preset;
+                OnPropertyChanged(nameof(SelectedMemoryPreset));
+            }
+        }
+    }
+
+    public int? SelectedMemoryPreset
+    {
+        get => _selectedMemoryPreset;
+        set
+        {
+            if (!SetField(ref _selectedMemoryPreset, value))
+                return;
+            if (value.HasValue)
+                SelectedMemoryMb = value.Value;
+        }
+    }
+
+    public string ManualMemoryText
+    {
+        get => _manualMemoryText;
+        set
+        {
+            if (!SetField(ref _manualMemoryText, value))
+                return;
+            if (int.TryParse(value, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var memoryMb))
+                SelectedMemoryMb = memoryMb;
+        }
+    }
+
+    public int RecommendedMemoryMb => _recommendedMemoryMb;
+    public int MaximumSafeMemoryMb => _maximumSafeMemoryMb;
+    public string MemoryRecommendationText =>
+        $"Recommended {RecommendedMemoryMb} MiB · safe maximum {MaximumSafeMemoryMb} MiB";
+
+    public string CacheUsageText
+    {
+        get => _cacheUsageText;
+        private set => SetField(ref _cacheUsageText, value);
+    }
+
     public MainViewModel(
         VersionCatalogService catalog,
         IAccountStore accountStore,
@@ -155,7 +243,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
         JavaRuntimeManager javaRuntimeManager,
         IInstanceStore instanceStore,
         string instancesRoot,
-        MinecraftLoaderService loaderService)
+        MinecraftLoaderService loaderService,
+        LauncherSettingsStore settingsStore,
+        LauncherSettings settings,
+        DownloadScheduler downloadScheduler,
+        SharedContentCache sharedContentCache,
+        PhysicalMemoryInfo physicalMemory)
     {
         _catalog = catalog;
         _accountStore = accountStore;
@@ -165,20 +258,45 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _instanceStore = instanceStore;
         _instancesRoot = Path.GetFullPath(instancesRoot);
         _loaderService = loaderService;
+        _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
+        _downloadScheduler = downloadScheduler ?? throw new ArgumentNullException(nameof(downloadScheduler));
+        _sharedContentCache = sharedContentCache ?? throw new ArgumentNullException(nameof(sharedContentCache));
+        _physicalMemory = physicalMemory;
+        _lowResourceMode = settings.LowResourceMode;
+        RefreshMemoryBudget();
+        SelectedMemoryMb = _recommendedMemoryMb;
 
         RefreshCommand = new AsyncCommand(() => RefreshCatalogAsync(), () => !IsRefreshing && !IsLaunching);
         CreateAccountCommand = new RelayCommand(CreateAccount);
         CreateInstanceCommand = new AsyncCommand(CreateInstanceAsync, () => !IsLaunching && !IsRefreshing);
-        // Cached installations must remain launchable while the asynchronous catalog refresh is in flight.
+        // Cached installations remain launchable; catalog refresh is never a launch prerequisite.
         LaunchCommand = new AsyncCommand(LaunchSelectedAsync, () => !IsLaunching);
         BrowseJavaCommand = new RelayCommand(BrowseJava);
         AutomaticJavaCommand = new AsyncCommand(UseAutomaticJavaAsync, () => !IsLaunching);
         CancelOperationCommand = new RelayCommand(CancelLaunch);
+        ApplyPerformanceSettingsCommand = new AsyncCommand(ApplyPerformanceSettingsAsync);
+        SaveMemoryCommand = new AsyncCommand(SaveMemoryAsync);
+        InspectCacheCommand = new AsyncCommand(InspectCacheAsync, () => !IsLaunching);
+        PruneCacheCommand = new AsyncCommand(PruneCacheAsync, () => !IsLaunching);
+        DeleteInstanceCommand = new AsyncCommand(DeleteSelectedInstanceAsync, () => !IsLaunching);
+    }
+
+    private static IReadOnlyList<int> BuildMemoryOptions(int maximum, int recommended)
+    {
+        int[] presets = [512, 768, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 4096];
+        var options = presets.Where(x => x <= maximum).ToList();
+        if (!options.Contains(recommended))
+            options.Add(recommended);
+        options.Sort();
+        return options;
     }
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
-        var snapshot = await _catalog.LoadAsync(cancellationToken);
+        // Local profile discovery may walk several game roots. Keep directory and JSON
+        // scanning off the WPF dispatcher so HDD latency cannot freeze the shell.
+        var snapshot = await Task.Run(
+            () => _catalog.LoadAsync(cancellationToken), cancellationToken);
         ApplySnapshot(snapshot);
 
         var accounts = await _accountStore.LoadAsync(cancellationToken);
@@ -198,8 +316,16 @@ public sealed class MainViewModel : INotifyPropertyChanged
         // Materialize a default instance from the last-known-good local catalog before
         // making any network request, so an offline startup remains immediately usable.
         await EnsureDefaultInstanceAsync(cancellationToken);
-        await RefreshCatalogAsync(cancellationToken);
-        await EnsureDefaultInstanceAsync(cancellationToken);
+        CachedDataReady?.Invoke(this, EventArgs.Empty);
+        if (!LowResourceMode)
+        {
+            await RefreshCatalogAsync(cancellationToken);
+            await EnsureDefaultInstanceAsync(cancellationToken);
+        }
+        else
+        {
+            Status = "Low Resource Mode is enabled. Cached content is ready; background catalog refresh is disabled.";
+        }
     }
 
     private async Task RefreshCatalogAsync(CancellationToken cancellationToken = default)
@@ -298,7 +424,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 SelectedVersion.Id,
                 SelectedLoader,
                 loaderVersion,
-                DateTimeOffset.UtcNow);
+                DateTimeOffset.UtcNow,
+                MemoryMb: ClampSelectedMemory());
 
             await _instanceStore.SaveAsync(instance);
             Instances.Add(instance);
@@ -376,12 +503,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
             var requiredJava = await _minecraftLauncher.GetRequiredJavaMajorAsync(
                 baseVersion, instance, gameDirectory, cancellationToken);
 
-            var javaProgress = new Progress<JavaRuntimeProgress>(item =>
+            var javaProgress = new ThrottledProgress<JavaRuntimeProgress>(item =>
             {
                 Status = item.TotalBytes is > 0
                     ? $"{item.Message} {item.BytesReceived / 1024 / 1024} / {item.TotalBytes.Value / 1024 / 1024} MiB"
                     : item.Message;
-            });
+            }, TimeSpan.FromMilliseconds(LowResourceMode ? 400 : 175));
 
             var java = await _javaRuntimeManager.GetOrInstallAsync(
                 requiredJava, instance.JavaExecutable, javaProgress, cancellationToken);
@@ -390,18 +517,33 @@ public sealed class MainViewModel : INotifyPropertyChanged
             {
                 instance = instance with { JavaExecutable = java.ExecutablePath };
                 await _instanceStore.SaveAsync(instance, cancellationToken);
-                var index = Instances.ToList().FindIndex(x => x.Id == instance.Id);
+                var index = FindInstanceIndex(instance.Id);
                 if (index >= 0)
                     Instances[index] = instance;
                 SelectedInstance = instance;
             }
 
-            var installProgress = new Progress<InstallProgress>(item =>
+            var installProgress = new ThrottledProgress<InstallProgress>(item =>
             {
+                var fileCount = item.TotalFiles > 0
+                    ? $" ({item.CompletedFiles}/{item.TotalFiles} files)"
+                    : "";
                 Status = item.TotalBytes > 0
-                    ? $"{item.Message} {item.BytesReceived / 1024 / 1024} / {item.TotalBytes / 1024 / 1024} MiB"
-                    : item.Message;
-            });
+                    ? $"{item.Message}{fileCount} · {item.BytesReceived / 1024 / 1024} / {item.TotalBytes / 1024 / 1024} MiB"
+                    : item.Message + fileCount;
+            }, TimeSpan.FromMilliseconds(LowResourceMode ? 400 : 175));
+
+            RefreshMemoryBudget();
+            var launchMemoryMb = ClampSelectedMemory(instance.MemoryMb ?? _recommendedMemoryMb);
+            if (instance.MemoryMb != launchMemoryMb)
+            {
+                instance = instance with { MemoryMb = launchMemoryMb };
+                await _instanceStore.SaveAsync(instance, cancellationToken);
+                var selectedIndex = FindInstanceIndex(instance.Id);
+                if (selectedIndex >= 0)
+                    Instances[selectedIndex] = instance;
+                SelectedInstance = instance;
+            }
 
             var process = await _minecraftLauncher.InstallAndLaunchAsync(
                 baseVersion,
@@ -409,7 +551,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 gameDirectory,
                 SelectedAccount,
                 java.ExecutablePath,
-                instance.MemoryMb ?? 2048,
+                launchMemoryMb,
                 installProgress,
                 cancellationToken);
 
@@ -472,7 +614,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
             var updated = instance with { JavaExecutable = runtime.ExecutablePath };
             await _instanceStore.SaveAsync(updated);
-            var index = Instances.ToList().FindIndex(x => x.Id == updated.Id);
+            var index = FindInstanceIndex(instance.Id);
             if (index >= 0)
                 Instances[index] = updated;
             SelectedInstance = updated;
@@ -494,7 +636,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         {
             var updated = instance with { JavaExecutable = null };
             await _instanceStore.SaveAsync(updated);
-            var index = Instances.ToList().FindIndex(x => x.Id == updated.Id);
+            var index = FindInstanceIndex(updated.Id);
             if (index >= 0)
                 Instances[index] = updated;
             SelectedInstance = updated;
@@ -508,6 +650,208 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private void CancelLaunch() => _launchCancellation?.Cancel();
 
+    private void RefreshMemoryBudget()
+    {
+        _physicalMemory = MemoryRecommendationService.GetSystemMemory();
+        _recommendedMemoryMb = MemoryRecommendationService.RecommendMinecraftHeapMb(
+            _physicalMemory, LowResourceMode);
+        var normalMaximum = MemoryRecommendationService.RecommendMinecraftHeapMb(
+            _physicalMemory, lowResourceMode: false);
+        _maximumSafeMemoryMb = LowResourceMode
+            ? Math.Min(1536, normalMaximum)
+            : normalMaximum;
+        MemoryOptions = BuildMemoryOptions(_maximumSafeMemoryMb, _recommendedMemoryMb);
+        OnPropertyChanged(nameof(RecommendedMemoryMb));
+        OnPropertyChanged(nameof(MaximumSafeMemoryMb));
+        OnPropertyChanged(nameof(MemoryRecommendationText));
+        OnPropertyChanged(nameof(MemoryOptions));
+    }
+
+    private int ClampSelectedMemory(int? requested = null) =>
+        MemoryRecommendationService.ClampMinecraftHeapMb(
+            requested ?? SelectedMemoryMb, _maximumSafeMemoryMb);
+
+    private async Task ApplyPerformanceSettingsAsync()
+    {
+        try
+        {
+            await _settingsStore.SaveAsync(new LauncherSettings(LowResourceMode));
+            _downloadScheduler.MaximumConcurrency = LowResourceMode ? 1 : 3;
+            Status = LowResourceMode
+                ? "Low Resource Mode applied: one download at a time; automatic startup catalog refresh is disabled."
+                : "Normal performance mode applied: up to three concurrent downloads. Startup refresh resumes on next restart.";
+        }
+        catch (Exception ex)
+        {
+            Status = "Could not save performance settings: " + ex.Message;
+        }
+    }
+
+    private async Task SaveMemoryAsync()
+    {
+        var instance = SelectedInstance;
+        if (instance is null)
+        {
+            Status = "Select an instance before saving its memory allocation.";
+            return;
+        }
+        if (!int.TryParse(ManualMemoryText, System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out _))
+        {
+            Status = "Enter a whole number of MiB, or choose one of the memory presets.";
+            return;
+        }
+
+        try
+        {
+            RefreshMemoryBudget();
+            var memoryMb = ClampSelectedMemory();
+            var updated = instance with { MemoryMb = memoryMb };
+            await _instanceStore.SaveAsync(updated);
+            var index = FindInstanceIndex(instance.Id);
+            if (index >= 0)
+                Instances[index] = updated;
+            SelectedInstance = updated;
+            SelectedMemoryMb = memoryMb;
+            Status = $"Saved {memoryMb} MiB for instance '{updated.Name}'.";
+        }
+        catch (Exception ex)
+        {
+            Status = "Could not save the instance memory allocation: " + ex.Message;
+        }
+    }
+
+    private async Task InspectCacheAsync()
+    {
+        try
+        {
+            var usage = await Task.Run(() => _sharedContentCache.InspectAsync());
+            CacheUsageText = $"Shared cache: {usage.ObjectCount:N0} objects · {FormatBytes(usage.Bytes)}";
+            Status = "Cache inspection completed.";
+        }
+        catch (Exception ex)
+        {
+            Status = "Could not inspect shared cache: " + ex.Message;
+        }
+    }
+
+    private async Task PruneCacheAsync()
+    {
+        try
+        {
+            var freed = await Task.Run(() => _sharedContentCache.PruneUnusedAsync(TimeSpan.FromDays(7)));
+            var usage = await Task.Run(() => _sharedContentCache.InspectAsync());
+            CacheUsageText = $"Shared cache: {usage.ObjectCount:N0} objects · {FormatBytes(usage.Bytes)}";
+            Status = $"Removed {FormatBytes(freed)} of unreferenced cache objects older than seven days.";
+        }
+        catch (Exception ex)
+        {
+            Status = "Could not prune shared cache: " + ex.Message;
+        }
+    }
+
+    private async Task DeleteSelectedInstanceAsync()
+    {
+        var instance = SelectedInstance;
+        if (instance is null)
+        {
+            Status = "Select an instance to remove.";
+            return;
+        }
+
+        if (_gameProcesses.TryGetValue(instance.Id, out var runningProcess))
+        {
+            try
+            {
+                if (!runningProcess.HasExited)
+                {
+                    Status = "Close the Minecraft game before removing this instance. Its files are still in use.";
+                    return;
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                // A process handle may already have been disposed by its Exited callback.
+            }
+            _gameProcesses.Remove(instance.Id);
+            runningProcess.Dispose();
+        }
+
+        var gameDirectory = string.IsNullOrWhiteSpace(instance.GameDirectory)
+            ? Path.Combine(_instancesRoot, instance.Id.ToString("N"), "game")
+            : Path.GetFullPath(instance.GameDirectory);
+        var instanceDirectory = Path.Combine(_instancesRoot, instance.Id.ToString("N"));
+        var externalGameDirectory = !string.Equals(
+            Path.GetFullPath(gameDirectory),
+            Path.GetFullPath(Path.Combine(instanceDirectory, "game")),
+            StringComparison.OrdinalIgnoreCase);
+
+        var detail = externalGameDirectory
+            ? "The imported game's original folder, saves and settings will be left untouched."
+            : "This removes the instance's saves, mods, options and configuration.";
+        var answer = MessageBox.Show(
+            $"Remove instance '{instance.Name}'?\n\n{detail}\nVerified shared cache objects will be detached safely and retained for other instances.",
+            "Remove Minecraft instance",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (answer != MessageBoxResult.Yes)
+            return;
+
+        try
+        {
+            await Task.Run(() => _sharedContentCache.DeleteInstanceDirectoryAsync(instanceDirectory));
+            Instances.Remove(instance);
+            SelectedInstance = Instances.FirstOrDefault();
+            Status = $"Removed instance '{instance.Name}'. The shared content cache remains available to other instances.";
+        }
+        catch (Exception ex)
+        {
+            Status = "Could not safely remove the instance: " + ex.Message;
+        }
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        string[] units = ["B", "KiB", "MiB", "GiB", "TiB"];
+        double value = Math.Max(0, bytes);
+        var unit = 0;
+        while (value >= 1024 && unit < units.Length - 1)
+        {
+            value /= 1024;
+            unit++;
+        }
+        return $"{value:0.##} {units[unit]}";
+    }
+
+    private sealed class ThrottledProgress<T>(Action<T> callback, TimeSpan minimumInterval) : IProgress<T>
+    {
+        private readonly object _sync = new();
+        private long _lastDispatch;
+        public void Report(T value)
+        {
+            var now = Stopwatch.GetTimestamp();
+            lock (_sync)
+            {
+                var minimumTicks = minimumInterval.TotalSeconds * Stopwatch.Frequency;
+                if (_lastDispatch != 0 && now - _lastDispatch < minimumTicks)
+                    return;
+                _lastDispatch = now;
+            }
+
+            Application.Current.Dispatcher.BeginInvoke(
+                System.Windows.Threading.DispatcherPriority.Background,
+                new Action(() => callback(value)));
+        }
+    }
+
+    public void Dispose()
+    {
+        _launchCancellation?.Cancel();
+        foreach (var process in _gameProcesses.Values)
+            process.Dispose();
+        _gameProcesses.Clear();
+    }
+
     private static int SafeExitCode(Process process)
     {
         try { return process.ExitCode; }
@@ -520,26 +864,84 @@ public sealed class MainViewModel : INotifyPropertyChanged
             ? null
             : (SelectedVersion.Source, SelectedVersion.Id);
 
-        Versions.Clear();
-        foreach (var version in snapshot.Entries)
-            Versions.Add(version);
+        // Update the observable catalog in place. A refresh no longer clears and
+        // recreates every row, which avoids redundant WPF layout and binding churn.
+        var desiredKeys = new HashSet<string>(
+            snapshot.Entries.Select(x => CatalogKey(x.Source, x.Id)),
+            StringComparer.OrdinalIgnoreCase);
+
+        for (var index = Versions.Count - 1; index >= 0; index--)
+        {
+            if (!desiredKeys.Contains(CatalogKey(Versions[index].Source, Versions[index].Id)))
+                Versions.RemoveAt(index);
+        }
+
+        for (var targetIndex = 0; targetIndex < snapshot.Entries.Count; targetIndex++)
+        {
+            var entry = snapshot.Entries[targetIndex];
+            var currentIndex = FindVersionIndex(entry.Source, entry.Id);
+            if (currentIndex < 0)
+            {
+                Versions.Insert(Math.Min(targetIndex, Versions.Count), entry);
+                continue;
+            }
+
+            if (currentIndex != targetIndex)
+                Versions.Move(currentIndex, targetIndex);
+            if (!Equals(Versions[targetIndex], entry))
+                Versions[targetIndex] = entry;
+        }
 
         if (SelectedInstance is not null)
         {
-            SelectedVersion = Versions
-                .Where(x => x.IsInstallable &&
-                    string.Equals(x.Id, SelectedInstance.MinecraftVersionId, StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(x => x.Source == VersionSource.Mojang)
-                .FirstOrDefault();
+            SelectedVersion = FindInstallableVersion(SelectedInstance.MinecraftVersionId);
         }
         else
         {
             SelectedVersion = selectedKey is null
-                ? Versions.FirstOrDefault(x => x.Id == snapshot.LatestReleaseId && x.Source == VersionSource.Mojang)
-                  ?? Versions.FirstOrDefault()
-                : Versions.FirstOrDefault(x => x.Source == selectedKey.Value.Source && x.Id == selectedKey.Value.Id)
-                  ?? Versions.FirstOrDefault();
+                ? FindVersion(VersionSource.Mojang, snapshot.LatestReleaseId) ?? Versions.FirstOrDefault()
+                : FindVersion(selectedKey.Value.Source, selectedKey.Value.Id) ?? Versions.FirstOrDefault();
         }
+    }
+
+    private static string CatalogKey(VersionSource source, string id) => $"{(int)source}:{id}";
+
+    private int FindVersionIndex(VersionSource source, string id)
+    {
+        for (var index = 0; index < Versions.Count; index++)
+        {
+            var entry = Versions[index];
+            if (entry.Source == source &&
+                string.Equals(entry.Id, id, StringComparison.OrdinalIgnoreCase))
+                return index;
+        }
+        return -1;
+    }
+
+    private VersionEntry? FindVersion(VersionSource source, string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+            return null;
+        var index = FindVersionIndex(source, id);
+        return index >= 0 ? Versions[index] : null;
+    }
+
+    private VersionEntry? FindInstallableVersion(string id)
+    {
+        var index = FindVersionIndex(VersionSource.Mojang, id);
+        if (index >= 0 && Versions[index].IsInstallable)
+            return Versions[index];
+
+        index = FindVersionIndex(VersionSource.LocalProfile, id);
+        return index >= 0 && Versions[index].IsInstallable ? Versions[index] : null;
+    }
+
+    private int FindInstanceIndex(Guid instanceId)
+    {
+        for (var index = 0; index < Instances.Count; index++)
+            if (Instances[index].Id == instanceId)
+                return index;
+        return -1;
     }
 
     private async void CreateAccount()

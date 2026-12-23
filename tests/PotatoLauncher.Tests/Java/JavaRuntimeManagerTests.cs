@@ -21,6 +21,27 @@ public sealed class JavaRuntimeManagerTests
         Assert.Equal(expectedArchitecture, result.Architecture);
     }
 
+    [Theory]
+    [InlineData(8, "amd64", true)]
+    [InlineData(17, "x86_64", true)]
+    [InlineData(21, "aarch64", false)]
+    [InlineData(17, "x86", false)]
+    public void IsCompatible_RequiresExactMajorAnd64BitX64(
+        int major,
+        string architecture,
+        bool expected)
+    {
+        var runtime = new JavaRuntimeInfo(
+            @"C:\Java\bin\javaw.exe",
+            major,
+            architecture,
+            architecture is "amd64" or "x86_64",
+            IsManaged: false);
+
+        Assert.Equal(expected, JavaRuntimeManager.IsCompatible(runtime, major));
+        Assert.False(JavaRuntimeManager.IsCompatible(runtime, major + 1));
+    }
+
     [Fact]
     public void ParseRuntimeProperties_RejectsOutputWithoutRequiredProperties()
     {

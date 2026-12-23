@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -29,13 +31,20 @@ public sealed class JavaRuntimeManager
     private const long MaximumExpandedBytes = 2L * 1024 * 1024 * 1024;
     private const int MaximumArchiveEntries = 20000;
 
+    private static readonly JsonSerializerOptions IndexJsonOptions = new();
     private readonly HttpClient _http;
     private readonly string _runtimeRoot;
+    private readonly string _runtimeIndexPath;
+    private readonly SemaphoreSlim _indexGate = new(1, 1);
+    private readonly ConcurrentDictionary<string, InspectedRuntime> _inspectionCache =
+        new(StringComparer.OrdinalIgnoreCase);
+    private RuntimeIndexDocument? _runtimeIndex;
 
     public JavaRuntimeManager(HttpClient http, string runtimeRoot)
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _runtimeRoot = Path.GetFullPath(runtimeRoot);
+        _runtimeIndexPath = Path.Combine(_runtimeRoot, "detected-runtimes.json");
         Directory.CreateDirectory(_runtimeRoot);
     }
 
@@ -55,14 +64,50 @@ public sealed class JavaRuntimeManager
             return preferred;
         }
 
-        foreach (var candidate in EnumerateCandidates())
+        var index = await LoadRuntimeIndexAsync(cancellationToken);
+        if (index is { ScanComplete: true } &&
+            DateTimeOffset.UtcNow - index.ScannedAtUtc < TimeSpan.FromHours(24))
+        {
+            var indexNeedsRefresh = false;
+            foreach (var entry in index.Runtimes)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!IsIndexEntryCurrent(entry))
+                {
+                    indexNeedsRefresh = true;
+                    continue;
+                }
+
+                var candidate = new JavaRuntimeInfo(
+                    entry.ExecutablePath, entry.MajorVersion, entry.Architecture,
+                    entry.IsX64, IsUnderDirectory(entry.ExecutablePath, _runtimeRoot));
+                if (IsCompatible(candidate, requiredMajor))
+                    return candidate;
+            }
+
+            if (!indexNeedsRefresh)
+            {
+                // A complete scan is reused for 24 hours; do not enumerate Program Files,
+                // JAVA_HOME and PATH again for each new game instance.
+                return await DownloadAsync(requiredMajor, progress, cancellationToken);
+            }
+        }
+
+        var discovered = new List<RuntimeIndexEntry>();
+        JavaRuntimeInfo? compatibleRuntime = null;
+        // Enumerating Program Files and PATH is synchronous filesystem work. Do it on
+        // a worker thread; the normal path reuses the 24-hour persisted runtime index.
+        var candidates = await Task.Run(() => EnumerateCandidates().ToArray(), cancellationToken);
+        foreach (var candidate in candidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
                 var runtime = await InspectAsync(candidate, cancellationToken);
-                if (runtime.MajorVersion == requiredMajor && runtime.IsX64)
-                    return runtime;
+                discovered.Add(CreateIndexEntry(runtime));
+                if (compatibleRuntime is null &&
+                    IsCompatible(runtime, requiredMajor))
+                    compatibleRuntime = runtime;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -74,6 +119,10 @@ public sealed class JavaRuntimeManager
                 // prevent trying the remaining installed runtimes.
             }
         }
+
+        await SaveRuntimeIndexAsync(discovered, scanComplete: true, cancellationToken);
+        if (compatibleRuntime is not null)
+            return compatibleRuntime;
 
         return await DownloadAsync(requiredMajor, progress, cancellationToken);
     }
@@ -88,6 +137,13 @@ public sealed class JavaRuntimeManager
         var fullPath = Path.GetFullPath(Environment.ExpandEnvironmentVariables(executablePath.Trim()));
         if (!File.Exists(fullPath))
             throw new FileNotFoundException("The selected Java executable does not exist.", fullPath);
+
+        var fileInfo = new FileInfo(fullPath);
+        var length = fileInfo.Length;
+        var lastWriteTicks = fileInfo.LastWriteTimeUtc.Ticks;
+        if (_inspectionCache.TryGetValue(fullPath, out var cached) &&
+            cached.Length == length && cached.LastWriteUtcTicks == lastWriteTicks)
+            return cached.Runtime;
 
         var probePath = fullPath;
         if (string.Equals(Path.GetFileName(fullPath), "javaw.exe", StringComparison.OrdinalIgnoreCase))
@@ -137,12 +193,14 @@ public sealed class JavaRuntimeManager
                 throw new InvalidDataException("The selected Java executable returned an error while reporting its version.");
 
             var properties = ParseRuntimeProperties(output);
-            return new JavaRuntimeInfo(
+            var runtime = new JavaRuntimeInfo(
                 fullPath,
                 properties.MajorVersion,
                 properties.Architecture,
                 IsX64Architecture(properties.Architecture),
                 IsUnderDirectory(fullPath, _runtimeRoot));
+            _inspectionCache[fullPath] = new InspectedRuntime(length, lastWriteTicks, runtime);
+            return runtime;
         }
         catch (System.ComponentModel.Win32Exception ex)
         {
@@ -183,6 +241,9 @@ public sealed class JavaRuntimeManager
         return (major, architectureMatch.Groups["value"].Value.Trim());
     }
 
+    public static bool IsCompatible(JavaRuntimeInfo runtime, int requiredMajor) =>
+        runtime is not null && runtime.IsX64 && runtime.MajorVersion == requiredMajor;
+
     private async Task<JavaRuntimeInfo> DownloadAsync(
         int requiredMajor,
         IProgress<JavaRuntimeProgress>? progress,
@@ -204,16 +265,19 @@ public sealed class JavaRuntimeManager
             progress?.Report(new JavaRuntimeProgress($"Downloading Java {requiredMajor} from Eclipse Adoptium…"));
             await DownloadAndVerifyAsync(packageInfo.Value.Link, packageInfo.Value.Sha256, archivePath, progress, cancellationToken);
 
-            Directory.CreateDirectory(extractionRoot);
-            progress?.Report(new JavaRuntimeProgress($"Verifying and extracting Java {requiredMajor}…"));
-            ExtractArchiveSafely(archivePath, extractionRoot);
+            var javaExecutable = await Task.Run(() =>
+            {
+                Directory.CreateDirectory(extractionRoot);
+                progress?.Report(new JavaRuntimeProgress($"Verifying and extracting Java {requiredMajor}…"));
+                ExtractArchiveSafely(archivePath, extractionRoot, cancellationToken);
 
-            var javaExecutable = Directory
-                .EnumerateFiles(extractionRoot, "java.exe", SearchOption.AllDirectories)
-                .FirstOrDefault(path => string.Equals(
-                    Path.GetFileName(Path.GetDirectoryName(path)),
-                    "bin",
-                    StringComparison.OrdinalIgnoreCase));
+                return Directory
+                    .EnumerateFiles(extractionRoot, "java.exe", SearchOption.AllDirectories)
+                    .FirstOrDefault(path => string.Equals(
+                        Path.GetFileName(Path.GetDirectoryName(path)),
+                        "bin",
+                        StringComparison.OrdinalIgnoreCase));
+            }, cancellationToken);
 
             if (javaExecutable is null)
                 throw new InvalidDataException("The verified Adoptium archive did not contain bin/java.exe.");
@@ -239,6 +303,7 @@ public sealed class JavaRuntimeManager
                 launchExecutable = Path.Combine(finalHome, "bin", "java.exe");
 
             var installed = await InspectAndEnsureAsync(launchExecutable, requiredMajor, cancellationToken);
+            await AddRuntimeToIndexAsync(installed, cancellationToken);
             progress?.Report(new JavaRuntimeProgress($"Java {requiredMajor} is ready."));
             return installed;
         }
@@ -339,34 +404,165 @@ public sealed class JavaRuntimeManager
             128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
-        var buffer = new byte[128 * 1024];
-        long received = 0;
-        while (true)
+        var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+        try
         {
-            var count = await source.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken);
-            if (count == 0)
-                break;
+            long received = 0;
+            while (true)
+            {
+                var count = await source.ReadAsync(buffer.AsMemory(0, 128 * 1024), cancellationToken);
+                if (count == 0)
+                    break;
 
-            received += count;
-            if (received > MaximumArchiveBytes)
-                throw new InvalidDataException("The Java runtime archive exceeds the 512 MiB download limit.");
+                received += count;
+                if (received > MaximumArchiveBytes)
+                    throw new InvalidDataException("The Java runtime archive exceeds the 512 MiB download limit.");
 
-            hash.AppendData(buffer, 0, count);
-            await target.WriteAsync(buffer.AsMemory(0, count), cancellationToken);
-            progress?.Report(new JavaRuntimeProgress(
-                contentLength is > 0
-                    ? $"Downloading Java: {received / 1024 / 1024} / {contentLength.Value / 1024 / 1024} MiB"
-                    : $"Downloading Java: {received / 1024 / 1024} MiB",
-                received,
-                contentLength));
+                hash.AppendData(buffer, 0, count);
+                await target.WriteAsync(buffer.AsMemory(0, count), cancellationToken);
+                progress?.Report(new JavaRuntimeProgress(
+                    contentLength is > 0
+                        ? $"Downloading Java: {received / 1024 / 1024} / {contentLength.Value / 1024 / 1024} MiB"
+                        : $"Downloading Java: {received / 1024 / 1024} MiB",
+                    received,
+                    contentLength));
+            }
+
+            await target.FlushAsync(cancellationToken);
         }
-
-        await target.FlushAsync(cancellationToken);
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
         var actual = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
         if (!string.Equals(actual, expectedSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException(
                 $"Java runtime SHA-256 verification failed. Expected {expectedSha256}, received {actual}.");
     }
+
+    private async Task<RuntimeIndexDocument?> LoadRuntimeIndexAsync(CancellationToken cancellationToken)
+    {
+        if (_runtimeIndex is not null)
+            return _runtimeIndex;
+
+        await _indexGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (_runtimeIndex is not null)
+                return _runtimeIndex;
+            if (!File.Exists(_runtimeIndexPath))
+                return null;
+
+            var info = new FileInfo(_runtimeIndexPath);
+            if (info.Length > 512 * 1024)
+                return null;
+
+            try
+            {
+                await using var stream = new FileStream(
+                    _runtimeIndexPath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                    16 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                _runtimeIndex = await JsonSerializer.DeserializeAsync<RuntimeIndexDocument>(
+                    stream, IndexJsonOptions, cancellationToken);
+                return _runtimeIndex;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+        finally
+        {
+            _indexGate.Release();
+        }
+    }
+
+    private static bool IsIndexEntryCurrent(RuntimeIndexEntry entry)
+    {
+        try
+        {
+            if (!File.Exists(entry.ExecutablePath))
+                return false;
+            var info = new FileInfo(entry.ExecutablePath);
+            return info.Length == entry.Length &&
+                   info.LastWriteTimeUtc.Ticks == entry.LastWriteUtcTicks;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    private static RuntimeIndexEntry CreateIndexEntry(JavaRuntimeInfo runtime)
+    {
+        var info = new FileInfo(runtime.ExecutablePath);
+        return new RuntimeIndexEntry(
+            runtime.ExecutablePath, runtime.MajorVersion, runtime.Architecture,
+            runtime.IsX64, info.Length, info.LastWriteTimeUtc.Ticks);
+    }
+
+    private async Task SaveRuntimeIndexAsync(
+        IEnumerable<RuntimeIndexEntry> runtimes,
+        bool scanComplete,
+        CancellationToken cancellationToken)
+    {
+        await _indexGate.WaitAsync(cancellationToken);
+        try
+        {
+            var unique = runtimes
+                .GroupBy(x => x.ExecutablePath, StringComparer.OrdinalIgnoreCase)
+                .Select(x => x.Last())
+                .ToArray();
+            var document = new RuntimeIndexDocument(DateTimeOffset.UtcNow, unique, scanComplete);
+            var temporary = _runtimeIndexPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                await using (var stream = new FileStream(
+                    temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                    16 * 1024, FileOptions.Asynchronous | FileOptions.WriteThrough))
+                {
+                    await JsonSerializer.SerializeAsync(stream, document, IndexJsonOptions, cancellationToken);
+                    await stream.FlushAsync(cancellationToken);
+                }
+                File.Move(temporary, _runtimeIndexPath, true);
+                _runtimeIndex = document;
+            }
+            finally
+            {
+                if (File.Exists(temporary))
+                    File.Delete(temporary);
+            }
+        }
+        finally
+        {
+            _indexGate.Release();
+        }
+    }
+
+    private async Task AddRuntimeToIndexAsync(
+        JavaRuntimeInfo runtime,
+        CancellationToken cancellationToken)
+    {
+        var current = await LoadRuntimeIndexAsync(cancellationToken);
+        var entries = current?.Runtimes.ToList() ?? [];
+        entries.RemoveAll(x => string.Equals(
+            x.ExecutablePath, runtime.ExecutablePath, StringComparison.OrdinalIgnoreCase));
+        entries.Add(CreateIndexEntry(runtime));
+        await SaveRuntimeIndexAsync(entries, current?.ScanComplete ?? false, cancellationToken);
+    }
+
+    private sealed record InspectedRuntime(long Length, long LastWriteUtcTicks, JavaRuntimeInfo Runtime);
+    public sealed record RuntimeIndexDocument(
+        DateTimeOffset ScannedAtUtc,
+        RuntimeIndexEntry[] Runtimes,
+        bool ScanComplete = true);
+    public sealed record RuntimeIndexEntry(
+        string ExecutablePath,
+        int MajorVersion,
+        string Architecture,
+        bool IsX64,
+        long Length,
+        long LastWriteUtcTicks);
 
     private async Task<JavaRuntimeInfo> InspectAndEnsureAsync(
         string executablePath,
@@ -487,7 +683,8 @@ public sealed class JavaRuntimeManager
         return fullPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static void ExtractArchiveSafely(string archivePath, string destinationRoot)
+    private static void ExtractArchiveSafely(
+        string archivePath, string destinationRoot, CancellationToken cancellationToken)
     {
         var fullRoot = Path.GetFullPath(destinationRoot).TrimEnd(Path.DirectorySeparatorChar) +
                        Path.DirectorySeparatorChar;
@@ -499,6 +696,7 @@ public sealed class JavaRuntimeManager
         long expandedBytes = 0;
         foreach (var entry in archive.Entries)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             expandedBytes = checked(expandedBytes + entry.Length);
             if (expandedBytes > MaximumExpandedBytes)
                 throw new InvalidDataException("The Java runtime archive expands beyond the 2 GiB safety limit.");
