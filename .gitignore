@@ -9,3 +9,6 @@ TestResults/
 # Local launcher data
 data/
 *.log
+
+# Local build and release packages
+artifacts/

@@ -34,11 +34,23 @@ public partial class App : Application
             var javaRuntimeManager = new JavaRuntimeManager(_javaHttpClient, paths.JavaRuntimesDirectory);
 
             var catalogStore = new JsonVersionCatalogStore(paths.CatalogFile);
+            var accountStore = new JsonAccountStore(paths.AccountsFile);
+            var instanceStore = new JsonInstanceStore(paths.InstancesDirectory);
+
+            // Import old 0.61 settings, offline account, installed game folders and
+            // supported Vanilla/Fabric/Quilt instances without moving or deleting originals.
+            var migration = await new LegacyDataMigrationService().MigrateAsync(
+                paths, AppContext.BaseDirectory, accountStore, instanceStore);
+
+            var localVersionRoots = migration.GameDirectories
+                .Select(x => Path.Combine(x, "versions"))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
             var sources = new IVersionSource[]
             {
                 new MojangManifestSource(_httpClient),
                 new HistoricalArchiveSource(),
-                new LocalProfileSource(Path.Combine(paths.GameDirectory, "versions"))
+                new LocalProfileSource(localVersionRoots)
             };
             var catalog = new VersionCatalogService(sources, catalogStore);
 
@@ -50,11 +62,11 @@ public partial class App : Application
 
             var viewModel = new MainViewModel(
                 catalog,
-                new JsonAccountStore(paths.AccountsFile),
+                accountStore,
                 new OfflineAccountService(),
                 launcher,
                 javaRuntimeManager,
-                new JsonInstanceStore(paths.InstancesDirectory),
+                instanceStore,
                 paths.InstancesDirectory,
                 loaderService);
 

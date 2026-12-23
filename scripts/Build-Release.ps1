@@ -42,18 +42,18 @@ Write-Host "Building Potato Launcher $Version for $runtimeIdentifier" -Foregroun
 Write-Host 'The WPF application is src/PotatoLauncher.App/PotatoLauncher.App.csproj.' -ForegroundColor DarkGray
 
 Invoke-DotNet restore $solution
-Invoke-DotNet build $solution --configuration $configuration --no-restore
+Invoke-DotNet build $solution --configuration $configuration --no-restore "-p:Version=$Version"
 Invoke-DotNet test $testProject --configuration $configuration --no-build --no-restore --logger 'console;verbosity=normal'
 
 # Restore the app with its Windows runtime pack before publishing self-contained.
-Invoke-DotNet restore $appProject --runtime $runtimeIdentifier '-p:SelfContained=true'
+Invoke-DotNet restore $appProject --runtime $runtimeIdentifier '-p:SelfContained=true' "-p:Version=$Version"
 
 if (Test-Path $publishDirectory) {
     Remove-Item $publishDirectory -Recurse -Force
 }
 New-Item -ItemType Directory -Path $publishDirectory -Force | Out-Null
 
-Invoke-DotNet publish $appProject --configuration $configuration --runtime $runtimeIdentifier --self-contained true --no-restore --output $publishDirectory '-p:PublishSingleFile=false' '-p:PublishTrimmed=false'
+Invoke-DotNet publish $appProject --configuration $configuration --runtime $runtimeIdentifier --self-contained true --no-restore --output $publishDirectory '-p:PublishSingleFile=false' '-p:PublishTrimmed=false' "-p:Version=$Version"
 
 $requiredFiles = @(
     'PotatoLauncher.exe',
@@ -105,7 +105,7 @@ if ($Package -in @('Both', 'Installer')) {
     }
 
     New-Item -ItemType Directory -Path $installerDirectory -Force | Out-Null
-    & $iscc "/DMyAppVersion=$Version" (Join-Path $repositoryRoot 'PotatoLauncher-Setup.iss')
+    & $iscc "/DMyAppVersion=`"$Version`"" (Join-Path $repositoryRoot 'PotatoLauncher-Setup.iss')
     if ($LASTEXITCODE -ne 0) {
         throw "Inno Setup failed with exit code $LASTEXITCODE."
     }

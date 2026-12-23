@@ -1,3 +1,4 @@
+using System.Text.Json;
 using PotatoLauncher.Core.Models;
 using PotatoLauncher.Infrastructure.Storage;
 using Xunit;
@@ -17,9 +18,12 @@ public sealed class JsonInstanceStoreTests
             var vanilla = new GameInstance(
                 Guid.NewGuid(), "Vanilla", "1.21.1",
                 MinecraftLoaderKind.Vanilla, null, DateTimeOffset.UtcNow);
+            var importedGameDirectory = Path.Combine(root, "legacy-fabric-game");
+            Directory.CreateDirectory(importedGameDirectory);
             var fabric = new GameInstance(
                 Guid.NewGuid(), "Fabric test", "1.20.1",
-                MinecraftLoaderKind.Fabric, "0.16.9", DateTimeOffset.UtcNow);
+                MinecraftLoaderKind.Fabric, "0.16.9", DateTimeOffset.UtcNow,
+                @"C:\Java\jdk-21\bin\javaw.exe", importedGameDirectory, 1536);
 
             await store.SaveAsync(vanilla);
             await store.SaveAsync(fabric);
@@ -29,10 +33,46 @@ public sealed class JsonInstanceStoreTests
             Assert.Equal(2, loaded.Count);
             Assert.Contains(loaded, x => x == vanilla);
             Assert.Contains(loaded, x => x == fabric);
+            Assert.Equal(importedGameDirectory, loaded.Single(x => x.Id == fabric.Id).GameDirectory);
+            Assert.Equal(1536, loaded.Single(x => x.Id == fabric.Id).MemoryMb);
 
             var vanillaGame = Path.Combine(instancesRoot, vanilla.Id.ToString("N"), "game");
             var fabricGame = Path.Combine(instancesRoot, fabric.Id.ToString("N"), "game");
             Assert.NotEqual(Path.GetFullPath(vanillaGame), Path.GetFullPath(fabricGame));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task Store_LoadsLegacyInstanceManifestWithoutJavaExecutable()
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var id = Guid.NewGuid();
+            var instanceDirectory = Path.Combine(root, "instances", id.ToString("N"));
+            Directory.CreateDirectory(instanceDirectory);
+
+            var legacyManifest = JsonSerializer.Serialize(new
+            {
+                Id = id,
+                Name = "Existing Vanilla",
+                MinecraftVersionId = "1.20.1",
+                Loader = MinecraftLoaderKind.Vanilla,
+                LoaderVersion = (string?)null,
+                CreatedAtUtc = DateTimeOffset.UtcNow
+            });
+            await File.WriteAllTextAsync(Path.Combine(instanceDirectory, "instance.json"), legacyManifest);
+
+            var store = new JsonInstanceStore(Path.Combine(root, "instances"));
+            var loaded = await store.LoadAsync();
+
+            var instance = Assert.Single(loaded);
+            Assert.Equal(id, instance.Id);
+            Assert.Null(instance.JavaExecutable);
         }
         finally
         {

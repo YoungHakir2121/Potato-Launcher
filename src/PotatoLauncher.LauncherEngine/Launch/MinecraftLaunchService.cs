@@ -51,6 +51,8 @@ public sealed class MinecraftLaunchService
         var installed = await _installerFactory(gameDirectory).InstallAsync(
             installProfile, account, javaExecutable, memoryMb, progress, cancellationToken);
 
+        cancellationToken.ThrowIfCancellationRequested();
+
         var request = new LaunchRequest(
             installed.JavaExecutable,
             installed.GameDirectory,

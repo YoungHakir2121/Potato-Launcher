@@ -36,7 +36,7 @@ public sealed class MinecraftInstallService
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(version);
-        if (!version.IsInstallable || version.Source != VersionSource.Mojang)
+        if (!version.IsInstallable)
             throw new NotSupportedException(version.AvailabilityMessage ?? "The selected Minecraft profile is not installable.");
 
         var snapshot = await _catalogStore.LoadAsync(cancellationToken) ?? VersionCatalogSnapshot.Empty;
@@ -57,12 +57,17 @@ public sealed class MinecraftInstallService
 
         if (!File.Exists(javaExecutable))
             throw new FileNotFoundException("Java runtime не найден. Установи Java или укажи javaw.exe.", javaExecutable);
-        if (!version.IsInstallable || version.MetadataUri is null)
+        if (!version.IsInstallable)
             throw new NotSupportedException(version.AvailabilityMessage ?? "Для выбранной версии нет проверенного установщика.");
-        if (version.Source != VersionSource.Mojang)
-            throw new NotSupportedException("Этот установщик пока поддерживает официальные Mojang-профили.");
-        if (version.MetadataUri.Scheme != Uri.UriSchemeHttps)
+        if (version.MetadataUri is not null && version.MetadataUri.Scheme != Uri.UriSchemeHttps)
             throw new InvalidDataException("Ссылки на метаданные должны использовать HTTPS.");
+
+        // LocalProfile entries may have no remote URL. They are launchable when the
+        // corresponding version JSON already exists in this game's versions directory.
+        if (version.MetadataUri is null &&
+            !File.Exists(Path.Combine(_versionsRoot, version.Id, version.Id + ".json")))
+            throw new FileNotFoundException(
+                $"Локальные метаданные Minecraft {version.Id} отсутствуют; подключение к сети требуется для их загрузки.");
 
         Directory.CreateDirectory(_versionsRoot);
         Directory.CreateDirectory(_librariesRoot);

@@ -75,9 +75,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
             if (value is null)
                 return;
 
-            var matchingVersion = Versions.FirstOrDefault(x =>
-                x.Source == VersionSource.Mojang &&
-                string.Equals(x.Id, value.MinecraftVersionId, StringComparison.OrdinalIgnoreCase));
+            var matchingVersion = Versions
+                .Where(x => x.IsInstallable &&
+                    string.Equals(x.Id, value.MinecraftVersionId, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(x => x.Source == VersionSource.Mojang)
+                .FirstOrDefault();
             if (matchingVersion is not null)
                 SelectedVersion = matchingVersion;
         }
@@ -233,7 +235,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         var version = Versions.FirstOrDefault(x =>
             x.Source == VersionSource.Mojang && x.IsInstallable &&
             x.Kind == VersionKind.Release)
-            ?? Versions.FirstOrDefault(x => x.Source == VersionSource.Mojang && x.IsInstallable);
+            ?? Versions.FirstOrDefault(x => x.Source == VersionSource.Mojang && x.IsInstallable)
+            ?? Versions.FirstOrDefault(x => x.Source == VersionSource.LocalProfile && x.IsInstallable);
 
         if (version is null)
         {
@@ -257,9 +260,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private async Task CreateInstanceAsync()
     {
-        if (SelectedVersion is null ||
-            SelectedVersion.Source != VersionSource.Mojang ||
-            !SelectedVersion.IsInstallable)
+        if (SelectedVersion is null || !SelectedVersion.IsInstallable ||
+            SelectedVersion.Source is not (VersionSource.Mojang or VersionSource.LocalProfile))
         {
             Status = "Для нового экземпляра выбери устанавливаемую версию из каталога Mojang.";
             return;
@@ -325,10 +327,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
             return;
         }
 
-        var baseVersion = Versions.FirstOrDefault(x =>
-            x.Source == VersionSource.Mojang &&
-            string.Equals(x.Id, instance.MinecraftVersionId, StringComparison.OrdinalIgnoreCase) &&
-            x.IsInstallable);
+        var baseVersion = Versions
+            .Where(x => x.IsInstallable &&
+                string.Equals(x.Id, instance.MinecraftVersionId, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(x => x.Source == VersionSource.Mojang)
+            .FirstOrDefault();
         if (baseVersion is null)
         {
             Status = $"Версия Minecraft {instance.MinecraftVersionId} экземпляра отсутствует в каталоге или недоступна для установки.";
@@ -365,7 +368,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
         try
         {
             var cancellationToken = operation.Token;
-            var gameDirectory = Path.Combine(_instancesRoot, instance.Id.ToString("N"), "game");
+            var gameDirectory = string.IsNullOrWhiteSpace(instance.GameDirectory)
+                ? Path.Combine(_instancesRoot, instance.Id.ToString("N"), "game")
+                : Path.GetFullPath(instance.GameDirectory);
 
             Status = "Чтение требования к Java из метаданных Minecraft…";
             var requiredJava = await _minecraftLauncher.GetRequiredJavaMajorAsync(
@@ -404,7 +409,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 gameDirectory,
                 SelectedAccount,
                 java.ExecutablePath,
-                2048,
+                instance.MemoryMb ?? 2048,
                 installProgress,
                 cancellationToken);
 
@@ -521,9 +526,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
         if (SelectedInstance is not null)
         {
-            SelectedVersion = Versions.FirstOrDefault(x =>
-                x.Source == VersionSource.Mojang &&
-                string.Equals(x.Id, SelectedInstance.MinecraftVersionId, StringComparison.OrdinalIgnoreCase));
+            SelectedVersion = Versions
+                .Where(x => x.IsInstallable &&
+                    string.Equals(x.Id, SelectedInstance.MinecraftVersionId, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(x => x.Source == VersionSource.Mojang)
+                .FirstOrDefault();
         }
         else
         {

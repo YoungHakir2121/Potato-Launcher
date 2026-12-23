@@ -1,5 +1,7 @@
 # Potato Launcher 0.61.0 — Launch Compatibility & Instance Tools
 
+> **Historical roadmap only.** This document describes the legacy 0.61.x application. It is not the current main-branch application or its release specification. See the root [README.md](../README.md) for the merged .NET 10 WPF launcher.
+
 ## Release goal
 Improve modern Minecraft and Fabric/Forge profile launching, make imported instances easier to manage, and give users useful local diagnostics without replacing WPF or .NET Framework 4.8.
 
