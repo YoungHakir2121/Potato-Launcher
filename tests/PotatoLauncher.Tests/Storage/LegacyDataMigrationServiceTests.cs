@@ -70,7 +70,10 @@ public sealed class LegacyDataMigrationServiceTests
 
             var catalog = await new LocalProfileSource(
                 result.GameDirectories.Select(x => Path.Combine(x, "versions"))).LoadAsync();
-            Assert.Contains(catalog.Entries, x => x.Id == "1.20.1" && x.IsInstallable);
+            var localProfile = Assert.Single(catalog.Entries);
+            Assert.Equal("1.20.1", localProfile.Id);
+            Assert.False(localProfile.IsInstalled);
+            Assert.True(localProfile.IsInstallable);
         }
         finally
         {

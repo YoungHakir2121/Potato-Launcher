@@ -94,9 +94,9 @@ public sealed class LocalProfileSource : IVersionSource
                         null,
                         null,
                         null,
-                        true,
                         installed,
-                        installed ? null : "Профиль найден локально; при запуске недостающие файлы будут проверены.");
+                        true,
+                        null);
                 }
                 catch (JsonException)
                 {
