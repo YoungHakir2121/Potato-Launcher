@@ -81,6 +81,63 @@ The current app is a Windows x64 application and therefore requires a 64-bit Win
 
 Install game modifications only from sources you trust.
 
+## Low-resource performance and storage
+
+Potato Launcher includes a persisted **Low Resource Mode**. It is enabled by default when Windows reports 6 GiB or less of physical memory, or two or fewer logical processors. It can also be toggled in the launcher settings.
+
+| Setting | Low Resource Mode | Normal Mode |
+|---|---:|---:|
+| Concurrent download operations | 1 | 3 |
+| Progress updates dispatched to WPF | at most about every 400 ms | at most about every 175 ms |
+| Automatic Mojang catalog refresh at startup | skipped; cached catalog stays available | performed asynchronously after the cached catalog is loaded |
+| Asset/library worker pool | bounded by the shared scheduler | bounded by the shared scheduler |
+
+Low Resource Mode does not disable checksum verification, offline support, the shared content cache, or user-selected instance settings. The current window contains no animated UI controls, so the mode has no animation switch to disable. The version list uses WPF virtualization and item recycling.
+
+### Minecraft RAM recommendations
+
+The launcher reads total and currently available physical RAM from Windows. Its recommendation reserves at least 2 GiB or 45% of total physical memory for Windows and other applications, and reserves a further 768 MiB from the currently available amount. Recommendations are rounded down to 256 MiB and capped at 1.5 GiB in Low Resource Mode or 4 GiB in Normal Mode. The minimum offered heap is 512 MiB.
+
+These figures are conservative launcher policy, not Minecraft metadata requirements. Minecraft does not publish a universal minimum heap for every loader/modpack. You can choose a preset and save it per instance; the launch-time value is clamped again against the current available-memory estimate. A large modpack may need more memory, while a heavily loaded PC may have less free memory than it had when the launcher started.
+
+### Shared immutable content cache
+
+Verified files are stored under:
+
+- `%LOCALAPPDATA%\PotatoLauncher2\cache\objects\sha1\<prefix>\<sha1>`
+- or `data\cache\objects\sha1\...` in portable mode.
+
+Only files with a valid SHA-1 in trusted HTTPS metadata enter this cache. Expected length is checked when supplied. Downloads are streamed to temporary files, verified before atomic publication, and retried a bounded number of times. Fabric/Quilt Maven entries without a supplied trusted SHA-1 remain instance-local rather than being silently trusted or shared.
+
+When possible, the launcher materializes an instance file as an NTFS hardlink to the immutable cache object; if hardlinks are unavailable or the paths are on different volumes, it uses a verified copy. Saves, mods, configs, options, local profiles, and instance manifests remain instance-owned. Cache objects are marked read-only. Removing an instance asks for confirmation, detaches its cache references safely, and does not remove objects referenced by other instances. Migrated legacy game folders are external and are deliberately left in place when their launcher instance record is removed.
+
+The settings panel can inspect cache object count and size. **Clean unused (7+ days)** removes only old cache objects without external hardlinks. Objects referenced by another instance are retained. Cache pruning is explicit; there is no background cleanup service.
+
+### Download and startup behavior
+
+The installation engine uses one shared bounded scheduler across instances. Normal mode permits up to three concurrent downloads; Low Resource Mode permits one. Libraries and asset metadata are scheduled in small bounded batches rather than starting an unbounded task for every file. Download progress is aggregated across active files and UI dispatch is throttled. Metadata and artifacts are streamed rather than loaded into duplicate whole-file byte arrays. Java discovery results and executable probes are cached locally; a completed Java discovery scan is refreshed after 24 hours or when indexed executables change.
+
+The shell is shown before legacy directory migration. Cached catalog, accounts, instances, and local version metadata are loaded before a network refresh is attempted. In Low Resource Mode, startup does not automatically refresh the Mojang catalog.
+
+### Measuring performance on the target PC
+
+No performance numbers are published as universal claims. The current development environment cannot reproduce the reference dual-core/4 GiB/mechanical-HDD machine, and Windows hosted CI hardware is not a valid substitute for that target.
+
+Build the current app, then run this on the PC being measured:
+
+```powershell
+./scripts/Build-Release.ps1 -Package Portable
+./scripts/Benchmark-Launcher.ps1 `
+  -LauncherPath ./artifacts/publish/win-x64/PotatoLauncher.exe `
+  -IdleSampleSeconds 60
+```
+
+The script saves a startup JSON report, per-second idle samples CSV, and summary JSON in `performance-results`. The app snapshot includes first WPF frame, cached-content-ready and total startup times, logical CPU count, physical RAM, process private bytes, working set and managed heap. The script samples idle CPU, private bytes and working set after startup. It closes the benchmark instance when sampling ends.
+
+To compare with a saved summary from a baseline build on the **same PC**, pass `-BaselineSummaryPath path\to\summary.json`. Older builds that predate the opt-in app snapshot still provide a window-handle timestamp and process memory/CPU samples; their cached-content-ready timestamp is unavailable. Use the same Windows session, power plan, game data and sampling interval for both runs. A process-cold run does not flush the Windows file cache; a true cold-disk measurement requires a controlled reboot and should be recorded separately.
+
+For download throughput and disk usage, record the same Minecraft version, loader, cache state, and destination volume. Compare first install with second-instance reuse separately: the latter is expected to avoid repeated transfers for verified objects, but actual HDD throughput and savings depend on which artifacts carry trusted hashes and whether NTFS hardlinks are available.
+
 ## Build and test on Windows
 
 Install:

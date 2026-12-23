@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -20,8 +21,15 @@ public sealed class MinecraftInstallService
     private readonly string _versionsRoot;
     private readonly string _librariesRoot;
     private readonly string _assetsRoot;
+    private readonly SharedContentCache? _sharedContentCache;
+    private readonly DownloadScheduler _downloadScheduler;
 
-    public MinecraftInstallService(HttpClient http, IVersionCatalogStore catalogStore, string gameRoot)
+    public MinecraftInstallService(
+        HttpClient http,
+        IVersionCatalogStore catalogStore,
+        string gameRoot,
+        SharedContentCache? sharedContentCache = null,
+        DownloadScheduler? downloadScheduler = null)
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _catalogStore = catalogStore ?? throw new ArgumentNullException(nameof(catalogStore));
@@ -29,6 +37,8 @@ public sealed class MinecraftInstallService
         _versionsRoot = Path.Combine(_gameRoot, "versions");
         _librariesRoot = Path.Combine(_gameRoot, "libraries");
         _assetsRoot = Path.Combine(_gameRoot, "assets");
+        _sharedContentCache = sharedContentCache;
+        _downloadScheduler = downloadScheduler ?? new DownloadScheduler(1);
     }
 
     public async Task<int> GetRequiredJavaMajorAsync(
@@ -85,9 +95,10 @@ public sealed class MinecraftInstallService
         if (clientDownload is null)
             throw new InvalidDataException($"В метаданных {baseId} отсутствует downloads.client.");
 
+        var aggregate = progress is null ? null : new InstallProgressAggregator(progress);
         var clientPath = Path.Combine(_versionsRoot, baseId, baseId + ".jar");
         await DownloadObjectAsync(clientDownload.Value, clientPath, progress,
-            $"Клиент Minecraft {baseId}", cancellationToken);
+            $"Клиент Minecraft {baseId}", aggregate, cancellationToken);
 
         var classPath = new List<string>();
         var nativeArchives = new List<(string Path, JsonElement Library)>();
@@ -96,62 +107,83 @@ public sealed class MinecraftInstallService
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            foreach (var library in GetArray(metadata.Root, "libraries"))
-            {
-                if (!IsLibraryAllowed(library))
-                    continue;
+            var libraries = GetArray(metadata.Root, "libraries")
+                .Where(IsLibraryAllowed)
+                .ToArray();
+            var installedLibraries = new LibraryInstallResult[libraries.Length];
 
-                var downloads = GetObject(library, "downloads");
-                var artifact = GetObject(downloads, "artifact");
+            await _downloadScheduler.RunBoundedAsync(
+                Enumerable.Range(0, libraries.Length),
+                async (index, token) =>
+                {
+                    var library = libraries[index];
+                    var downloads = GetObject(library, "downloads");
+                    var artifact = GetObject(downloads, "artifact");
+                    string? libraryTarget = null;
 
-                string? libraryPath = null;
-                string? libraryTarget = null;
-                if (artifact is not null)
-                {
-                    libraryPath = ReadString(artifact.Value, "path") ?? MavenPath(RequiredString(library, "name"));
-                    libraryTarget = SafeCombine(_librariesRoot, libraryPath);
-                    await DownloadObjectAsync(artifact.Value, libraryTarget, progress,
-                        $"Библиотека {Path.GetFileName(libraryTarget)}", cancellationToken);
-                }
-                else
-                {
-                    // Fabric/Quilt launcher profiles commonly publish Maven coordinates plus
-                    // a repository root instead of Mojang's downloads.artifact object.
-                    var repository = ReadString(library, "url");
-                    if (Uri.TryCreate(repository, UriKind.Absolute, out var repositoryUri) &&
-                        repositoryUri.Scheme == Uri.UriSchemeHttps)
+                    if (artifact is not null)
                     {
-                        libraryPath = MavenPath(RequiredString(library, "name"));
+                        var libraryPath = ReadString(artifact.Value, "path")
+                            ?? MavenPath(RequiredString(library, "name"));
                         libraryTarget = SafeCombine(_librariesRoot, libraryPath);
-                        var urlPath = libraryPath.Replace(Path.DirectorySeparatorChar, '/');
-                        var artifactUri = new Uri(repositoryUri.ToString().TrimEnd('/') + "/" + urlPath);
-                        await DownloadUriAsync(artifactUri, libraryTarget, null, null, progress,
-                            $"Библиотека {Path.GetFileName(libraryTarget)}", cancellationToken);
+                        await DownloadObjectAsync(
+                            artifact.Value, libraryTarget, progress,
+                            $"Библиотека {Path.GetFileName(libraryTarget)}", aggregate, token);
                     }
-                }
+                    else
+                    {
+                        // Fabric/Quilt Maven roots may not publish a trusted SHA-1.
+                        // Such files still use bounded streaming downloads, but are not
+                        // admitted to the content-addressed shared cache.
+                        var repository = ReadString(library, "url");
+                        if (Uri.TryCreate(repository, UriKind.Absolute, out var repositoryUri) &&
+                            repositoryUri.Scheme == Uri.UriSchemeHttps)
+                        {
+                            var libraryPath = MavenPath(RequiredString(library, "name"));
+                            libraryTarget = SafeCombine(_librariesRoot, libraryPath);
+                            var urlPath = libraryPath.Replace(Path.DirectorySeparatorChar, '/');
+                            var artifactUri = new Uri(repositoryUri.ToString().TrimEnd('/') + "/" + urlPath);
+                            await DownloadUriAsync(
+                                artifactUri, libraryTarget, null, null, progress,
+                                $"Библиотека {Path.GetFileName(libraryTarget)}", aggregate, token);
+                        }
+                    }
 
-                if (libraryTarget is not null &&
+                    string? nativeTarget = null;
+                    var nativeKey = GetNativeKey(library);
+                    if (nativeKey is not null)
+                    {
+                        var classifiers = GetObject(downloads, "classifiers");
+                        var nativeArtifact = GetObject(classifiers, nativeKey);
+                        var nativeRelativePath = nativeArtifact is null
+                            ? null
+                            : ReadString(nativeArtifact.Value, "path");
+                        if (!string.IsNullOrWhiteSpace(nativeRelativePath))
+                        {
+                            nativeTarget = SafeCombine(_librariesRoot, nativeRelativePath);
+                            await DownloadObjectAsync(
+                                nativeArtifact!.Value, nativeTarget, progress,
+                                $"Нативная библиотека {Path.GetFileName(nativeTarget)}", aggregate, token);
+                        }
+                    }
+
+                    installedLibraries[index] = new LibraryInstallResult(
+                        libraryTarget,
+                        nativeTarget,
+                        nativeTarget is null ? default : library.Clone());
+                },
+                cancellationToken);
+
+            // Preserve metadata order in the final classpath even though downloads run concurrently.
+            foreach (var installedLibrary in installedLibraries)
+            {
+                if (installedLibrary.LibraryTarget is { } libraryTarget &&
                     libraryTarget.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) &&
                     !classPath.Contains(libraryTarget, StringComparer.OrdinalIgnoreCase))
                     classPath.Add(libraryTarget);
 
-                var nativeKey = GetNativeKey(library);
-                if (nativeKey is null)
-                    continue;
-
-                var classifiers = GetObject(downloads, "classifiers");
-                var nativeArtifact = GetObject(classifiers, nativeKey);
-                if (nativeArtifact is null)
-                    continue;
-
-                var nativeRelativePath = ReadString(nativeArtifact.Value, "path");
-                if (string.IsNullOrWhiteSpace(nativeRelativePath))
-                    continue;
-
-                var nativeTarget = SafeCombine(_librariesRoot, nativeRelativePath);
-                await DownloadObjectAsync(nativeArtifact.Value, nativeTarget, progress,
-                    $"Нативная библиотека {Path.GetFileName(nativeTarget)}", cancellationToken);
-                nativeArchives.Add((nativeTarget, library.Clone()));
+                if (installedLibrary.NativeTarget is { } nativeTarget)
+                    nativeArchives.Add((nativeTarget, installedLibrary.LibraryMetadata));
             }
         }
 
@@ -165,9 +197,9 @@ public sealed class MinecraftInstallService
 
         var assetIndex = GetObject(baseMetadata.Root, "assetIndex");
         if (assetIndex is not null)
-            await InstallAssetsAsync(assetIndex.Value, progress, cancellationToken);
+            await InstallAssetsAsync(assetIndex.Value, progress, aggregate, cancellationToken);
 
-        await InstallLoggingAsync(baseMetadata.Root, progress, cancellationToken);
+        await InstallLoggingAsync(baseMetadata.Root, progress, aggregate, cancellationToken);
 
         var mainClass = FindMainClass(top.Root, chain);
         var requiredJava = ReadJavaMajor(chain);
@@ -200,12 +232,7 @@ public sealed class MinecraftInstallService
                 throw new InvalidDataException($"Обнаружен цикл inheritsFrom в версии {currentId}.");
 
             var localJson = Path.Combine(_versionsRoot, currentId, currentId + ".json");
-            string json;
-            if (File.Exists(localJson))
-            {
-                json = await File.ReadAllTextAsync(localJson, cancellationToken);
-            }
-            else
+            if (!File.Exists(localJson))
             {
                 if (currentUri is null)
                 {
@@ -219,11 +246,14 @@ public sealed class MinecraftInstallService
                 if (currentUri is null || currentUri.Scheme != Uri.UriSchemeHttps)
                     throw new FileNotFoundException($"Не найдены проверенные метаданные родительской версии {currentId}.");
 
-                json = await DownloadTextAsync(currentUri, expectedHash, cancellationToken);
-                SaveTextAtomically(localJson, json);
+                await DownloadMetadataToFileAsync(currentUri, expectedHash, localJson, cancellationToken);
             }
 
-            using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 64 });
+            await using var metadataStream = new FileStream(
+                localJson, FileMode.Open, FileAccess.Read, FileShare.Read,
+                64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            using var document = await JsonDocument.ParseAsync(
+                metadataStream, new JsonDocumentOptions { MaxDepth = 64 }, cancellationToken);
             var root = document.RootElement.Clone();
             var declaredId = ReadString(root, "id");
             if (declaredId is not null && !string.Equals(declaredId, currentId, StringComparison.OrdinalIgnoreCase))
@@ -245,67 +275,123 @@ public sealed class MinecraftInstallService
         throw new InvalidDataException($"Цепочка наследования превышает {MaxInheritanceDepth} профилей.");
     }
 
-    private async Task<string> DownloadTextAsync(Uri uri, string? expectedSha1, CancellationToken cancellationToken)
+    private async Task DownloadMetadataToFileAsync(
+        Uri uri, string? expectedSha1, string destination, CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        request.Headers.UserAgent.ParseAdd("PotatoLauncher/2.0");
-        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        EnsureHttpsResponse(response);
+        if (uri.Scheme != Uri.UriSchemeHttps)
+            throw new InvalidDataException("Minecraft metadata must be downloaded over HTTPS.");
+        if (!string.IsNullOrWhiteSpace(expectedSha1) &&
+            (expectedSha1.Length != 40 || !expectedSha1.All(Uri.IsHexDigit)))
+            throw new InvalidDataException("Mojang metadata contains an invalid SHA-1.");
 
-        if (response.Content.Headers.ContentLength is > MaxMetadataBytes)
-            throw new InvalidDataException("Метаданные Minecraft превышают 8 MiB.");
+        var directory = Path.GetDirectoryName(destination)
+            ?? throw new InvalidOperationException("Metadata destination has no parent directory.");
+        Directory.CreateDirectory(directory);
+        var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".download";
+        try
+        {
+            await _downloadScheduler.RunAsync(async token =>
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+                request.Headers.UserAgent.ParseAdd("PotatoLauncher/2.0");
+                using var response = await _http.SendAsync(
+                    request, HttpCompletionOption.ResponseHeadersRead, token);
+                response.EnsureSuccessStatusCode();
+                EnsureHttpsResponse(response);
+                if (response.Content.Headers.ContentLength is > MaxMetadataBytes)
+                    throw new InvalidDataException("Minecraft metadata exceeds the 8 MiB limit.");
 
-        var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
-        if (bytes.Length > MaxMetadataBytes)
-            throw new InvalidDataException("Метаданные Minecraft превышают 8 MiB.");
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
+                var buffer = new byte[32 * 1024];
+                var received = 0;
+                await using (var input = await response.Content.ReadAsStreamAsync(token))
+                await using (var output = new FileStream(
+                    temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                    32 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
+                {
+                    while (true)
+                    {
+                        var read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), token);
+                        if (read == 0)
+                            break;
+                        received += read;
+                        if (received > MaxMetadataBytes)
+                            throw new InvalidDataException("Minecraft metadata exceeds the 8 MiB limit.");
+                        hash.AppendData(buffer, 0, read);
+                        await output.WriteAsync(buffer.AsMemory(0, read), token);
+                    }
+                    await output.FlushAsync(token);
+                }
 
-        VerifySha1(bytes, expectedSha1, uri.ToString());
-        return Encoding.UTF8.GetString(bytes);
+                if (!string.IsNullOrWhiteSpace(expectedSha1))
+                {
+                    var actual = Convert.ToHexString(hash.GetHashAndReset());
+                    if (!actual.Equals(expectedSha1, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException($"Metadata SHA-1 mismatch for {uri}.");
+                }
+
+                File.Move(temporary, destination, true);
+            }, cancellationToken);
+        }
+        finally
+        {
+            if (File.Exists(temporary))
+                File.Delete(temporary);
+        }
     }
 
     private async Task InstallAssetsAsync(
-        JsonElement assetIndex, IProgress<InstallProgress>? progress, CancellationToken cancellationToken)
+        JsonElement assetIndex, IProgress<InstallProgress>? progress,
+        InstallProgressAggregator? aggregate, CancellationToken cancellationToken)
     {
         var indexId = RequiredString(assetIndex, "id");
         var indexPath = SafeCombine(Path.Combine(_assetsRoot, "indexes"), indexId + ".json");
-        await DownloadObjectAsync(assetIndex, indexPath, progress, $"Индекс ресурсов {indexId}", cancellationToken);
+        await DownloadObjectAsync(assetIndex, indexPath, progress, $"Индекс ресурсов {indexId}", aggregate, cancellationToken);
 
-        using var indexDocument = JsonDocument.Parse(await File.ReadAllTextAsync(indexPath, cancellationToken));
+        await using var indexStream = new FileStream(
+            indexPath, FileMode.Open, FileAccess.Read, FileShare.Read,
+            64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        using var indexDocument = await JsonDocument.ParseAsync(
+            indexStream, new JsonDocumentOptions { MaxDepth = 32 }, cancellationToken);
         var objects = GetObject(indexDocument.RootElement, "objects");
         if (objects is null)
             throw new InvalidDataException($"Индекс ресурсов {indexId} не содержит objects.");
 
-        var entries = objects.Value.EnumerateObject().ToArray();
-        var count = 0;
-        foreach (var item in entries)
+        var entryCount = objects.Value.EnumerateObject().Count();
+        var batchSize = Math.Clamp(_downloadScheduler.MaximumConcurrency * 4, 4, 32);
+        foreach (var batch in EnumerateAssetObjects(objects.Value).Chunk(batchSize))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var hash = ReadString(item.Value, "hash");
-            if (string.IsNullOrWhiteSpace(hash) || hash.Length != 40 || !hash.All(Uri.IsHexDigit))
-                throw new InvalidDataException($"Индекс ресурсов содержит неверный hash для {item.Name}.");
-
-            var objectPath = Path.Combine(_assetsRoot, "objects", hash[..2], hash);
-            var uri = new Uri($"https://resources.download.minecraft.net/{hash[..2]}/{hash}");
-            await DownloadUriAsync(uri, objectPath, hash, ReadInt64(item.Value, "size"), progress,
-                $"Ресурсы Minecraft ({++count}/{entries.Length})", cancellationToken);
+            await _downloadScheduler.RunBoundedAsync(
+                batch,
+                async (asset, token) =>
+                {
+                    var objectPath = Path.Combine(_assetsRoot, "objects", asset.Hash[..2], asset.Hash);
+                    var uri = new Uri($"https://resources.download.minecraft.net/{asset.Hash[..2]}/{asset.Hash}");
+                    await DownloadUriAsync(
+                        uri, objectPath, asset.Hash, asset.Size, progress,
+                        $"Minecraft assets ({asset.Ordinal}/{entryCount})", aggregate, token);
+                },
+                cancellationToken);
         }
 
         if (ReadBoolean(indexDocument.RootElement, "virtual"))
         {
             var virtualRoot = Path.Combine(_assetsRoot, "virtual", "legacy");
             Directory.CreateDirectory(virtualRoot);
-            foreach (var item in entries)
+            foreach (var item in EnumerateAssetObjects(objects.Value))
             {
-                var hash = ReadString(item.Value, "hash");
-                if (string.IsNullOrWhiteSpace(hash) || hash.Length != 40)
-                    continue;
-
+                var hash = item.Hash;
                 var source = Path.Combine(_assetsRoot, "objects", hash[..2], hash);
                 var target = SafeCombine(virtualRoot, item.Name);
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                if (!File.Exists(target))
-                    File.Copy(source, target, true);
+                if (_sharedContentCache is not null)
+                    await _sharedContentCache.CreateReadOnlyReferenceAsync(
+                        source, target, hash, item.Size, cancellationToken);
+                else
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    if (!File.Exists(target))
+                        File.Copy(source, target, true);
+                }
             }
         }
 
@@ -313,22 +399,27 @@ public sealed class MinecraftInstallService
         {
             var resourcesRoot = Path.Combine(_gameRoot, "resources");
             Directory.CreateDirectory(resourcesRoot);
-            foreach (var item in entries)
+            foreach (var item in EnumerateAssetObjects(objects.Value))
             {
-                var hash = ReadString(item.Value, "hash");
-                if (string.IsNullOrWhiteSpace(hash) || hash.Length != 40)
-                    continue;
+                var hash = item.Hash;
                 var source = Path.Combine(_assetsRoot, "objects", hash[..2], hash);
                 var target = SafeCombine(resourcesRoot, item.Name);
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                if (!File.Exists(target))
-                    File.Copy(source, target, true);
+                if (_sharedContentCache is not null)
+                    await _sharedContentCache.CreateReadOnlyReferenceAsync(
+                        source, target, hash, item.Size, cancellationToken);
+                else
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    if (!File.Exists(target))
+                        File.Copy(source, target, true);
+                }
             }
         }
     }
 
     private async Task InstallLoggingAsync(
-        JsonElement baseMetadata, IProgress<InstallProgress>? progress, CancellationToken cancellationToken)
+        JsonElement baseMetadata, IProgress<InstallProgress>? progress,
+        InstallProgressAggregator? aggregate, CancellationToken cancellationToken)
     {
         var logging = GetObject(GetObject(baseMetadata, "logging"), "client");
         var file = GetObject(logging, "file");
@@ -342,24 +433,25 @@ public sealed class MinecraftInstallService
 
         var destination = SafeCombine(Path.Combine(_assetsRoot, "log_configs"), id);
         await DownloadUriAsync(uri, destination, ReadString(file.Value, "sha1"),
-            ReadInt64(file.Value, "size"), progress, "Конфигурация логирования", cancellationToken);
+            ReadInt64(file.Value, "size"), progress, "Конфигурация логирования", aggregate, cancellationToken);
     }
 
     private async Task DownloadObjectAsync(
         JsonElement element, string destination, IProgress<InstallProgress>? progress,
-        string label, CancellationToken cancellationToken)
+        string label, InstallProgressAggregator? aggregate, CancellationToken cancellationToken)
     {
         var uri = ReadHttpsUri(element, "url");
         if (uri is null)
             throw new InvalidDataException($"Для файла «{label}» отсутствует корректная HTTPS-ссылка.");
 
         await DownloadUriAsync(uri, destination, ReadString(element, "sha1"),
-            ReadInt64(element, "size"), progress, label, cancellationToken);
+            ReadInt64(element, "size"), progress, label, aggregate, cancellationToken);
     }
 
     private async Task DownloadUriAsync(
         Uri uri, string destination, string? expectedSha1, long? expectedSize,
-        IProgress<InstallProgress>? progress, string label, CancellationToken cancellationToken)
+        IProgress<InstallProgress>? progress, string label,
+        InstallProgressAggregator? aggregate, CancellationToken cancellationToken)
     {
         if (uri.Scheme != Uri.UriSchemeHttps)
             throw new InvalidDataException("Разрешены только HTTPS-загрузки.");
@@ -367,9 +459,35 @@ public sealed class MinecraftInstallService
             throw new InvalidDataException($"Недопустимый размер файла: {label}.");
 
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        if (await IsValidFileAsync(destination, expectedSha1, expectedSize, cancellationToken))
-            return;
+        var scope = aggregate?.BeginFile(label, expectedSize);
+        var fileProgress = scope is null ? progress : aggregate!.CreateFileProgress(scope);
+        try
+        {
+            if (_sharedContentCache is not null && !string.IsNullOrWhiteSpace(expectedSha1))
+            {
+                await _sharedContentCache.EnsureFileAsync(
+                    uri, destination, expectedSha1, expectedSize, fileProgress, label, cancellationToken);
+            }
+            else if (!await IsValidFileAsync(destination, expectedSha1, expectedSize, cancellationToken))
+            {
+                await _downloadScheduler.RunAsync(
+                    ct => DownloadDirectAsync(uri, destination, expectedSha1, expectedSize, fileProgress, label, ct),
+                    cancellationToken);
+            }
 
+            if (scope is not null)
+                aggregate!.CompleteFile(scope);
+        }
+        catch
+        {
+            throw;
+        }
+    }
+
+    private async Task DownloadDirectAsync(
+        Uri uri, string destination, string? expectedSha1, long? expectedSize,
+        IProgress<InstallProgress>? progress, string label, CancellationToken cancellationToken)
+    {
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".download";
         try
         {
@@ -395,22 +513,29 @@ public sealed class MinecraftInstallService
                         temporary, FileMode.Create, FileAccess.Write, FileShare.None,
                         128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
                     {
-                        var buffer = new byte[128 * 1024];
-                        long received = 0;
-                        while (true)
+                        var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+                        try
                         {
-                            var read = await input.ReadAsync(buffer, cancellationToken);
-                            if (read == 0)
-                                break;
-                            received += read;
-                            if (received > MaxSingleDownloadBytes ||
-                                (expectedSize.HasValue && received > expectedSize.Value))
-                                throw new InvalidDataException($"Размер файла «{label}» больше ожидаемого.");
+                            long received = 0;
+                            while (true)
+                            {
+                                var read = await input.ReadAsync(buffer.AsMemory(0, 128 * 1024), cancellationToken);
+                                if (read == 0)
+                                    break;
+                                received += read;
+                                if (received > MaxSingleDownloadBytes ||
+                                    (expectedSize.HasValue && received > expectedSize.Value))
+                                    throw new InvalidDataException($"Размер файла «{label}» больше ожидаемого.");
 
-                            await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                            progress?.Report(new InstallProgress($"Загрузка: {label}", received, expectedSize ?? 0));
+                                await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                                progress?.Report(new InstallProgress($"Загрузка: {label}", received, expectedSize ?? 0));
+                            }
+                            await output.FlushAsync(cancellationToken);
                         }
-                        await output.FlushAsync(cancellationToken);
+                        finally
+                        {
+                            ArrayPool<byte>.Shared.Return(buffer);
+                        }
                     }
 
                     if (expectedSize.HasValue && new FileInfo(temporary).Length != expectedSize.Value)
@@ -868,7 +993,13 @@ public sealed class MinecraftInstallService
         if (element is null || element.Value.ValueKind != JsonValueKind.Object ||
             !element.Value.TryGetProperty(property, out var value) || value.ValueKind != JsonValueKind.Array)
             return [];
-        return value.EnumerateArray().Select(x => x.Clone()).ToArray();
+        return Enumerate(value);
+        
+        static IEnumerable<JsonElement> Enumerate(JsonElement array)
+        {
+            foreach (var item in array.EnumerateArray())
+                yield return item;
+        }
     }
 
     private static IEnumerable<JsonElement> GetArray(JsonElement element, string property) =>
@@ -904,4 +1035,24 @@ public sealed class MinecraftInstallService
     }
 
     private sealed record LoadedMetadata(string Id, JsonElement Root);
+    private sealed record LibraryInstallResult(
+        string? LibraryTarget,
+        string? NativeTarget,
+        JsonElement LibraryMetadata);
+
+    private sealed record AssetObject(string Name, string Hash, long? Size, int Ordinal);
+
+    private static IEnumerable<AssetObject> EnumerateAssetObjects(JsonElement objects)
+    {
+        var ordinal = 0;
+        foreach (var item in objects.EnumerateObject())
+        {
+            var hash = ReadString(item.Value, "hash");
+            if (string.IsNullOrWhiteSpace(hash) || hash.Length != 40 || !hash.All(Uri.IsHexDigit))
+                throw new InvalidDataException($"Asset index contains an invalid hash for {item.Name}.");
+
+            yield return new AssetObject(item.Name, hash.ToLowerInvariant(),
+                ReadInt64(item.Value, "size"), ++ordinal);
+        }
+    }
 }

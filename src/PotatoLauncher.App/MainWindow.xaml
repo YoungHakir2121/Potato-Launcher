@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Potato Launcher 2.0"
-        Width="1120" Height="790" MinWidth="900" MinHeight="650"
+        Width="960" Height="700" MinWidth="900" MinHeight="600"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource WindowBackground}"
         Foreground="{StaticResource ForegroundMain}"
@@ -126,24 +126,63 @@
                     BorderBrush="{StaticResource PanelBorder}" BorderThickness="1"
                     CornerRadius="10" Padding="12" Margin="0,0,0,10">
                 <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="12" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="8" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel>
+                    <StackPanel Grid.Row="0" Grid.Column="0">
                         <TextBlock Text="JAVA RUNTIME" FontSize="10" FontWeight="Bold"
                                    Foreground="{StaticResource ForegroundMuted}" />
                         <TextBox Text="{Binding JavaExecutable, Mode=OneWay}" IsReadOnly="True"
                                  ToolTip="{Binding JavaStatus}" MinHeight="32" VerticalContentAlignment="Center"
                                  Margin="0,4,0,0" />
                     </StackPanel>
-                    <Button Grid.Column="2" Content="Choose Java…" Command="{Binding BrowseJavaCommand}"
+                    <Button Grid.Row="0" Grid.Column="1" Content="Choose Java…" Command="{Binding BrowseJavaCommand}"
                             IsEnabled="{Binding IsNotLaunching}" VerticalAlignment="Bottom" Padding="12,7" />
-                    <Button Grid.Column="4" Content="Automatic" Command="{Binding AutomaticJavaCommand}"
+                    <Button Grid.Row="0" Grid.Column="3" Content="Automatic" Command="{Binding AutomaticJavaCommand}"
                             IsEnabled="{Binding IsNotLaunching}" VerticalAlignment="Bottom" Padding="12,7" />
+                    <StackPanel Grid.Row="1" Grid.Column="0" Orientation="Horizontal" Margin="0,10,0,0"
+                                VerticalAlignment="Center">
+                        <TextBlock Text="GAME RAM" FontSize="10" FontWeight="Bold"
+                                   Foreground="{StaticResource ForegroundMuted}" VerticalAlignment="Center"
+                                   Margin="0,0,8,0" />
+                        <ComboBox Width="88" ItemsSource="{Binding MemoryOptions}"
+                                  SelectedItem="{Binding SelectedMemoryMb}" MinHeight="28" />
+                        <TextBlock Text="MiB" Foreground="{StaticResource ForegroundMuted}"
+                                   VerticalAlignment="Center" Margin="5,0,8,0" />
+                        <Button Content="Save for instance" Command="{Binding SaveMemoryCommand}"
+                                IsEnabled="{Binding IsNotLaunching}" Padding="10,5" />
+                        <TextBlock Text="{Binding MemoryRecommendationText}" FontSize="10"
+                                   Foreground="{StaticResource ForegroundMuted}" VerticalAlignment="Center"
+                                   Margin="10,0,0,0" />
+                    </StackPanel>
+                    <CheckBox Grid.Row="1" Grid.Column="1" Content="Low Resource Mode"
+                              IsChecked="{Binding LowResourceMode, Mode=TwoWay}"
+                              VerticalAlignment="Center" Margin="0,10,0,0" />
+                    <Button Grid.Row="1" Grid.Column="3" Content="Apply" Command="{Binding ApplyPerformanceSettingsCommand}"
+                            IsEnabled="{Binding IsNotLaunching}" VerticalAlignment="Center"
+                            Margin="0,10,0,0" Padding="12,5" />
+
+                    <StackPanel Grid.Row="2" Grid.Column="0" Orientation="Horizontal"
+                                Margin="0,10,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding CacheUsageText}" FontSize="10"
+                                   Foreground="{StaticResource ForegroundMuted}" VerticalAlignment="Center"
+                                   Margin="0,0,12,0" />
+                        <Button Content="Inspect cache" Command="{Binding InspectCacheCommand}"
+                                IsEnabled="{Binding IsNotLaunching}" Padding="9,5" Margin="0,0,6,0" />
+                        <Button Content="Clean unused (7+ days)" Command="{Binding PruneCacheCommand}"
+                                IsEnabled="{Binding IsNotLaunching}" Padding="9,5" />
+                    </StackPanel>
+                    <Button Grid.Row="2" Grid.Column="3" Content="Remove instance…"
+                            Command="{Binding DeleteInstanceCommand}" IsEnabled="{Binding IsNotLaunching}"
+                            Margin="0,10,0,0" Padding="12,5" />
                 </Grid>
             </Border>
 
@@ -158,6 +197,9 @@
                     <TextBlock Text="ДОСТУПНЫЕ ВЕРСИИ MINECRAFT" FontSize="10" FontWeight="Bold"
                                Foreground="{StaticResource ForegroundMuted}" Margin="2,0,0,10" />
                     <ListView Grid.Row="1" ItemsSource="{Binding Versions}" SelectedItem="{Binding SelectedVersion}"
+                              VirtualizingPanel.IsVirtualizing="True"
+                              VirtualizingPanel.VirtualizationMode="Recycling"
+                              ScrollViewer.CanContentScroll="True"
                               Background="Transparent" BorderThickness="0" Foreground="{StaticResource ForegroundMain}">
                         <ListView.ItemContainerStyle>
                             <Style TargetType="ListViewItem">

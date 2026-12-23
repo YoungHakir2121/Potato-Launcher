@@ -88,6 +88,26 @@ public sealed class VersionCatalogServiceTests
         Assert.Contains(result.Entries, x => x.Id == "local-1" && x.Source == VersionSource.LocalProfile);
     }
 
+    [Fact]
+    public async Task CachedStartup_LoadsOfflineWithoutCallingMojang()
+    {
+        var cached = Entry("1.21.1", VersionSource.Mojang, VersionKind.Release);
+        var store = new FakeStore(new VersionCatalogSnapshot(
+            [cached], "1.21.1", null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "cached"));
+
+        var mojang = new FakeSource(new VersionSourceResult(VersionSource.Mojang, []));
+        var local = new FakeSource(new VersionSourceResult(
+            VersionSource.LocalProfile,
+            [Entry("installed-local", VersionSource.LocalProfile, VersionKind.Local)]));
+        var service = new VersionCatalogService([mojang, local], store);
+
+        var snapshot = await service.LoadAsync();
+
+        Assert.Equal(0, mojang.CallCount);
+        Assert.Contains(snapshot.Entries, x => x.Id == "1.21.1" && x.Source == VersionSource.Mojang);
+        Assert.Contains(snapshot.Entries, x => x.Id == "installed-local" && x.Source == VersionSource.LocalProfile);
+    }
+
     private static VersionEntry Entry(string id, VersionSource source, VersionKind kind) =>
         new(id, id, kind, kind.ToString(), source, null, null, null, null, null,
             source == VersionSource.LocalProfile, false, null);
@@ -95,9 +115,13 @@ public sealed class VersionCatalogServiceTests
     private sealed class FakeSource(VersionSourceResult result) : IVersionSource
     {
         public VersionSource Source => result.Source;
+        public int CallCount { get; private set; }
 
-        public Task<VersionSourceResult> LoadAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(result);
+        public Task<VersionSourceResult> LoadAsync(CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            return Task.FromResult(result);
+        }
     }
 
     private sealed class FakeStore(VersionCatalogSnapshot? snapshot) : IVersionCatalogStore
