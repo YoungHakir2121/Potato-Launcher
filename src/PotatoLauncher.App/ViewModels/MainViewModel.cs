@@ -190,7 +190,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(ManualMemoryText));
             }
 
-            var preset = MemoryOptions.Contains(value) ? value : null;
+            int? preset = MemoryOptions.Contains(value) ? value : null;
             if (_selectedMemoryPreset != preset)
             {
                 _selectedMemoryPreset = preset;
