@@ -5,6 +5,8 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Input;
+using Microsoft.Win32;
+using PotatoLauncher.Infrastructure.Storage;
 using PotatoLauncher.App.Commands;
 using PotatoLauncher.Core.Abstractions;
 using PotatoLauncher.Core.Models;
@@ -24,7 +26,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private readonly IInstanceStore _instanceStore;
     private readonly string _instancesRoot;
     private readonly MinecraftLoaderService _loaderService;
-    private readonly string? _javaExecutable;
+    private readonly JavaRuntimeManager _javaRuntimeManager;
+    private CancellationTokenSource? _launchCancellation;
+    private string _javaExecutable = "";
     private readonly Dictionary<Guid, Process> _gameProcesses = [];
 
     private VersionEntry? _selectedVersion;
@@ -47,6 +51,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public ICommand CreateAccountCommand { get; }
     public ICommand CreateInstanceCommand { get; }
     public ICommand LaunchCommand { get; }
+    public ICommand BrowseJavaCommand { get; }
+    public ICommand AutomaticJavaCommand { get; }
+    public ICommand CancelOperationCommand { get; }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -61,7 +68,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
         get => _selectedInstance;
         set
         {
-            if (!SetField(ref _selectedInstance, value) || value is null)
+            if (!SetField(ref _selectedInstance, value))
+                return;
+
+            JavaExecutable = value?.JavaExecutable ?? "";
+            if (value is null)
                 return;
 
             var matchingVersion = Versions.FirstOrDefault(x =>
@@ -111,19 +122,35 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public bool IsLaunching
     {
         get => _isLaunching;
-        private set => SetField(ref _isLaunching, value);
+        private set
+        {
+            if (SetField(ref _isLaunching, value))
+                OnPropertyChanged(nameof(IsNotLaunching));
+        }
     }
 
-    public string JavaStatus => string.IsNullOrWhiteSpace(_javaExecutable)
-        ? "Java не найдена"
-        : "Java: " + _javaExecutable;
+    public bool IsNotLaunching => !IsLaunching;
+
+    public string JavaExecutable
+    {
+        get => _javaExecutable;
+        private set
+        {
+            if (SetField(ref _javaExecutable, value))
+                OnPropertyChanged(nameof(JavaStatus));
+        }
+    }
+
+    public string JavaStatus => string.IsNullOrWhiteSpace(JavaExecutable)
+        ? "Java: automatic (selected from Minecraft metadata)"
+        : "Java: " + JavaExecutable;
 
     public MainViewModel(
         VersionCatalogService catalog,
         IAccountStore accountStore,
         OfflineAccountService accountService,
         MinecraftLaunchService minecraftLauncher,
-        string? javaExecutable,
+        JavaRuntimeManager javaRuntimeManager,
         IInstanceStore instanceStore,
         string instancesRoot,
         MinecraftLoaderService loaderService)
@@ -132,7 +159,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _accountStore = accountStore;
         _accountService = accountService;
         _minecraftLauncher = minecraftLauncher;
-        _javaExecutable = javaExecutable;
+        _javaRuntimeManager = javaRuntimeManager ?? throw new ArgumentNullException(nameof(javaRuntimeManager));
         _instanceStore = instanceStore;
         _instancesRoot = Path.GetFullPath(instancesRoot);
         _loaderService = loaderService;
@@ -141,6 +168,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
         CreateAccountCommand = new RelayCommand(CreateAccount);
         CreateInstanceCommand = new AsyncCommand(CreateInstanceAsync, () => !IsLaunching && !IsRefreshing);
         LaunchCommand = new AsyncCommand(LaunchSelectedAsync, () => !IsLaunching && !IsRefreshing);
+        BrowseJavaCommand = new RelayCommand(BrowseJava);
+        AutomaticJavaCommand = new AsyncCommand(UseAutomaticJavaAsync, () => !IsLaunching);
+        CancelOperationCommand = new RelayCommand(CancelLaunch);
     }
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
@@ -306,11 +336,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
             Status = "Создай или выбери офлайн-профиль игрока.";
             return;
         }
-        if (string.IsNullOrWhiteSpace(_javaExecutable))
-        {
-            Status = "Java не найдена. Установи Java 8, 17 или 21 и добавь её в PATH либо JAVA_HOME.";
-            return;
-        }
 
         try
         {
@@ -330,25 +355,54 @@ public sealed class MainViewModel : INotifyPropertyChanged
             _gameProcesses.Remove(instance.Id);
         }
 
+        using var operation = new CancellationTokenSource();
+        _launchCancellation = operation;
         IsLaunching = true;
         try
         {
-            var progress = new Progress<InstallProgress>(item =>
+            var cancellationToken = operation.Token;
+            var gameDirectory = Path.Combine(_instancesRoot, instance.Id.ToString("N"), "game");
+
+            Status = "Чтение требования к Java из метаданных Minecraft…";
+            var requiredJava = await _minecraftLauncher.GetRequiredJavaMajorAsync(
+                baseVersion, instance, gameDirectory, cancellationToken);
+
+            var javaProgress = new Progress<JavaRuntimeProgress>(item =>
+            {
+                Status = item.TotalBytes is > 0
+                    ? $"{item.Message} {item.BytesReceived / 1024 / 1024} / {item.TotalBytes.Value / 1024 / 1024} MiB"
+                    : item.Message;
+            });
+
+            var java = await _javaRuntimeManager.GetOrInstallAsync(
+                requiredJava, instance.JavaExecutable, javaProgress, cancellationToken);
+
+            if (!string.Equals(instance.JavaExecutable, java.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+            {
+                instance = instance with { JavaExecutable = java.ExecutablePath };
+                await _instanceStore.SaveAsync(instance, cancellationToken);
+                var index = Instances.ToList().FindIndex(x => x.Id == instance.Id);
+                if (index >= 0)
+                    Instances[index] = instance;
+                SelectedInstance = instance;
+            }
+
+            var installProgress = new Progress<InstallProgress>(item =>
             {
                 Status = item.TotalBytes > 0
                     ? $"{item.Message} {item.BytesReceived / 1024 / 1024} / {item.TotalBytes / 1024 / 1024} MiB"
                     : item.Message;
             });
 
-            var gameDirectory = Path.Combine(_instancesRoot, instance.Id.ToString("N"), "game");
             var process = await _minecraftLauncher.InstallAndLaunchAsync(
                 baseVersion,
                 instance,
                 gameDirectory,
                 SelectedAccount,
-                _javaExecutable,
+                java.ExecutablePath,
                 2048,
-                progress);
+                installProgress,
+                cancellationToken);
 
             _gameProcesses[instance.Id] = process;
             process.EnableRaisingEvents = true;
@@ -365,7 +419,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
             var loaderLabel = instance.Loader == MinecraftLoaderKind.Vanilla
                 ? "Vanilla"
                 : $"{instance.Loader} {instance.LoaderVersion}";
-            Status = $"Экземпляр «{instance.Name}» ({loaderLabel}) запущен от имени {SelectedAccount.Name}.";
+            Status = $"Экземпляр «{instance.Name}» ({loaderLabel}) запущен от имени {SelectedAccount.Name} с Java {java.MajorVersion}.";
+        }
+        catch (OperationCanceledException) when (operation.IsCancellationRequested)
+        {
+            Status = "Установка или запуск отменены. Локальные данные сохранены.";
         }
         catch (Exception ex)
         {
@@ -373,9 +431,73 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
         finally
         {
+            _launchCancellation = null;
             IsLaunching = false;
         }
     }
+
+    private async void BrowseJava()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Select a 64-bit Java executable",
+            Filter = "Java executable (java.exe, javaw.exe)|java.exe;javaw.exe|All files (*.*)|*.*",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+
+        if (dialog.ShowDialog(Application.Current.MainWindow) != true)
+            return;
+
+        try
+        {
+            var runtime = await _javaRuntimeManager.InspectAsync(dialog.FileName);
+            if (!runtime.IsX64)
+                throw new InvalidOperationException($"Java architecture {runtime.Architecture} is not compatible with this x64 launcher.");
+            var instance = SelectedInstance;
+            if (instance is null)
+            {
+                Status = "Select an instance before saving its Java runtime.";
+                return;
+            }
+
+            var updated = instance with { JavaExecutable = runtime.ExecutablePath };
+            await _instanceStore.SaveAsync(updated);
+            var index = Instances.ToList().FindIndex(x => x.Id == updated.Id);
+            if (index >= 0)
+                Instances[index] = updated;
+            SelectedInstance = updated;
+            Status = $"Java {runtime.MajorVersion} selected for instance «{updated.Name}». The required major version is checked again on launch.";
+        }
+        catch (Exception ex)
+        {
+            Status = "Could not select Java: " + ex.Message;
+        }
+    }
+
+    private async Task UseAutomaticJavaAsync()
+    {
+        var instance = SelectedInstance;
+        if (instance is null)
+            return;
+
+        try
+        {
+            var updated = instance with { JavaExecutable = null };
+            await _instanceStore.SaveAsync(updated);
+            var index = Instances.ToList().FindIndex(x => x.Id == updated.Id);
+            if (index >= 0)
+                Instances[index] = updated;
+            SelectedInstance = updated;
+            Status = "Java will be detected or downloaded automatically using the Minecraft metadata.";
+        }
+        catch (Exception ex)
+        {
+            Status = "Could not reset the Java selection: " + ex.Message;
+        }
+    }
+
+    private void CancelLaunch() => _launchCancellation?.Cancel();
 
     private static int SafeExitCode(Process process)
     {
@@ -420,10 +542,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 return;
             }
 
+            var updatedAccounts = Accounts.Append(account).ToArray();
+            await _accountStore.SaveAsync(updatedAccounts);
             Accounts.Add(account);
             SelectedAccount = account;
             PlayerName = "";
-            await _accountStore.SaveAsync(Accounts.ToArray());
             Status = $"Создан локальный офлайн-профиль {account.Name}. UUID: {account.Uuid}";
         }
         catch (Exception ex)

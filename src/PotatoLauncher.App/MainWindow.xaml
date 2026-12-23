@@ -45,6 +45,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
@@ -123,6 +124,31 @@
 
             <Border Grid.Row="3" Background="{StaticResource PanelBackground}"
                     BorderBrush="{StaticResource PanelBorder}" BorderThickness="1"
+                    CornerRadius="10" Padding="12" Margin="0,0,0,10">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="JAVA RUNTIME" FontSize="10" FontWeight="Bold"
+                                   Foreground="{StaticResource ForegroundMuted}" />
+                        <TextBox Text="{Binding JavaExecutable, Mode=OneWay}" IsReadOnly="True"
+                                 ToolTip="{Binding JavaStatus}" MinHeight="32" VerticalContentAlignment="Center"
+                                 Margin="0,4,0,0" />
+                    </StackPanel>
+                    <Button Grid.Column="2" Content="Choose Java…" Command="{Binding BrowseJavaCommand}"
+                            IsEnabled="{Binding IsNotLaunching}" VerticalAlignment="Bottom" Padding="12,7" />
+                    <Button Grid.Column="4" Content="Automatic" Command="{Binding AutomaticJavaCommand}"
+                            IsEnabled="{Binding IsNotLaunching}" VerticalAlignment="Bottom" Padding="12,7" />
+                </Grid>
+            </Border>
+
+            <Border Grid.Row="4" Background="{StaticResource PanelBackground}"
+                    BorderBrush="{StaticResource PanelBorder}" BorderThickness="1"
                     CornerRadius="10" Padding="14">
                 <Grid>
                     <Grid.RowDefinitions>
@@ -187,7 +213,7 @@
                 </Grid>
             </Border>
 
-            <Grid Grid.Row="4" Margin="0,12,0,0">
+            <Grid Grid.Row="5" Margin="0,12,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -198,6 +224,8 @@
                     <TextBox Width="145" Text="{Binding PlayerName, UpdateSourceTrigger=PropertyChanged}"
                              ToolTip="Имя офлайн-профиля" Margin="0,0,8,0" />
                     <Button Content="Добавить аккаунт" Command="{Binding CreateAccountCommand}" Padding="12,8" Margin="0,0,8,0" />
+                    <Button Content="Cancel" Command="{Binding CancelOperationCommand}" IsEnabled="{Binding IsLaunching}"
+                            Padding="12,8" Margin="0,0,8,0" />
                     <Button Content="Установить и запустить" Command="{Binding LaunchCommand}"
                             Background="{StaticResource Accent}" Foreground="#142019"
                             FontWeight="SemiBold" Padding="14,8" />

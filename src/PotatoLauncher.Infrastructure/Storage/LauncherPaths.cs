@@ -8,6 +8,7 @@ public sealed class LauncherPaths
     public string InstancesDirectory => Path.Combine(Root, "instances");
     public string AccountsFile => Path.Combine(Root, "accounts.json");
     public string LogsDirectory => Path.Combine(Root, "logs");
+    public string JavaRuntimesDirectory => Path.Combine(Root, "runtimes", "java");
 
     private LauncherPaths(string root) => Root = root;
 

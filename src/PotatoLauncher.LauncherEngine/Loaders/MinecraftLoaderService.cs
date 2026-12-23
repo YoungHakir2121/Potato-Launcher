@@ -74,32 +74,39 @@ public sealed class MinecraftLoaderService
         ValidateToken(loaderVersion, "версия загрузчика");
 
         var profileUri = BuildProfileUri(loader, minecraftVersion, loaderVersion);
-        using var document = await GetJsonAsync(profileUri, cancellationToken);
-        var root = document.RootElement;
-        var id = ReadString(root, "id");
-        var inheritsFrom = ReadString(root, "inheritsFrom");
-        var mainClass = ReadString(root, "mainClass");
-
         var expectedPrefix = loader == MinecraftLoaderKind.Fabric ? "fabric-loader-" : "quilt-loader-";
-        if (string.IsNullOrWhiteSpace(id) || !SafeToken.IsMatch(id) ||
-            !id.StartsWith(expectedPrefix, StringComparison.OrdinalIgnoreCase) ||
-            !id.EndsWith("-" + minecraftVersion, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("ID профиля загрузчика не соответствует запрошенной версии.");
-        if (!string.Equals(inheritsFrom, minecraftVersion, StringComparison.Ordinal))
-            throw new InvalidDataException("Профиль загрузчика наследует не выбранную версию Minecraft.");
-        if (string.IsNullOrWhiteSpace(mainClass))
-            throw new InvalidDataException("Профиль загрузчика не содержит mainClass.");
-        var libraries = GetProperty(root, "libraries");
-        if (libraries.ValueKind != JsonValueKind.Array)
-            throw new InvalidDataException("Профиль загрузчика не содержит корректный список libraries.");
-
-        var versionsDirectory = Path.Combine(Path.GetFullPath(gameDirectory), "versions", id);
+        var expectedId = expectedPrefix + loaderVersion + "-" + minecraftVersion;
+        var versionsDirectory = Path.Combine(Path.GetFullPath(gameDirectory), "versions", expectedId);
         Directory.CreateDirectory(versionsDirectory);
-        var destination = Path.Combine(versionsDirectory, id + ".json");
+        var destination = Path.Combine(versionsDirectory, expectedId + ".json");
+
+        // A previously installed loader profile is sufficient for an offline launch.
+        if (File.Exists(destination))
+        {
+            try
+            {
+                using var cached = JsonDocument.Parse(await File.ReadAllTextAsync(destination, cancellationToken));
+                ValidateProfile(cached.RootElement, expectedId, minecraftVersion);
+                return CreateProfileEntry(loader, minecraftVersion, loaderVersion, expectedId, profileUri);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException)
+            {
+                // A stale or damaged cached profile is refreshed below. The old file is
+                // left untouched until a fully validated replacement has been received.
+            }
+        }
+
+        using var document = await GetJsonAsync(profileUri, cancellationToken);
+        ValidateProfile(document.RootElement, expectedId, minecraftVersion);
+
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".download";
         try
         {
-            var bytes = Encoding.UTF8.GetBytes(root.GetRawText());
+            var bytes = Encoding.UTF8.GetBytes(document.RootElement.GetRawText());
             await File.WriteAllBytesAsync(temporary, bytes, cancellationToken);
             File.Move(temporary, destination, true);
         }
@@ -109,6 +116,33 @@ public sealed class MinecraftLoaderService
                 File.Delete(temporary);
         }
 
+        return CreateProfileEntry(loader, minecraftVersion, loaderVersion, expectedId, profileUri);
+    }
+
+    private static void ValidateProfile(JsonElement root, string expectedId, string minecraftVersion)
+    {
+        var id = ReadString(root, "id");
+        var inheritsFrom = ReadString(root, "inheritsFrom");
+        var mainClass = ReadString(root, "mainClass");
+        var libraries = GetProperty(root, "libraries");
+
+        if (!string.Equals(id, expectedId, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("ID профиля загрузчика не соответствует запрошенной версии.");
+        if (!string.Equals(inheritsFrom, minecraftVersion, StringComparison.Ordinal))
+            throw new InvalidDataException("Профиль загрузчика наследует не выбранную версию Minecraft.");
+        if (string.IsNullOrWhiteSpace(mainClass))
+            throw new InvalidDataException("Профиль загрузчика не содержит mainClass.");
+        if (libraries.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("Профиль загрузчика не содержит корректный список libraries.");
+    }
+
+    private static VersionEntry CreateProfileEntry(
+        MinecraftLoaderKind loader,
+        string minecraftVersion,
+        string loaderVersion,
+        string id,
+        Uri profileUri)
+    {
         var display = loader == MinecraftLoaderKind.Fabric ? "Fabric" : "Quilt";
         return new VersionEntry(
             id,
