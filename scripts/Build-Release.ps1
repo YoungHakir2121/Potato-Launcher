@@ -105,7 +105,7 @@ if ($Package -in @('Both', 'Installer')) {
     }
 
     New-Item -ItemType Directory -Path $installerDirectory -Force | Out-Null
-    & $iscc "/DMyAppVersion=`"$Version`"" (Join-Path $repositoryRoot 'PotatoLauncher-Setup.iss')
+    & $iscc "/DMyAppVersion=$Version" (Join-Path $repositoryRoot 'PotatoLauncher-Setup.iss')
     if ($LASTEXITCODE -ne 0) {
         throw "Inno Setup failed with exit code $LASTEXITCODE."
     }
