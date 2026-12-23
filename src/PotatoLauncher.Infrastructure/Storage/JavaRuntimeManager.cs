@@ -255,7 +255,7 @@ public sealed class JavaRuntimeManager
         CancellationToken cancellationToken)
     {
         var requestUri = new Uri(
-            $"https://api.adoptium.net/v3/assets/latest/{major}/ga/eclipse?architecture=x64&image_type={imageType}&jvm_impl=hotspot&os=windows");
+            $"https://api.adoptium.net/v3/assets/latest/{major}/hotspot?architecture=x64&image_type={imageType}&os=windows&vendor=eclipse");
 
         using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
         request.Headers.UserAgent.ParseAdd("PotatoLauncher/2.0");

@@ -167,7 +167,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         RefreshCommand = new AsyncCommand(() => RefreshCatalogAsync(), () => !IsRefreshing && !IsLaunching);
         CreateAccountCommand = new RelayCommand(CreateAccount);
         CreateInstanceCommand = new AsyncCommand(CreateInstanceAsync, () => !IsLaunching && !IsRefreshing);
-        LaunchCommand = new AsyncCommand(LaunchSelectedAsync, () => !IsLaunching && !IsRefreshing);
+        // Cached installations must remain launchable while the asynchronous catalog refresh is in flight.
+        LaunchCommand = new AsyncCommand(LaunchSelectedAsync, () => !IsLaunching);
         BrowseJavaCommand = new RelayCommand(BrowseJava);
         AutomaticJavaCommand = new AsyncCommand(UseAutomaticJavaAsync, () => !IsLaunching);
         CancelOperationCommand = new RelayCommand(CancelLaunch);
@@ -192,6 +193,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
             ? "Локальный каталог пока пуст. Выполняется запрос к Mojang…"
             : "Показан сохранённый каталог. Проверяем обновления Mojang…";
 
+        // Materialize a default instance from the last-known-good local catalog before
+        // making any network request, so an offline startup remains immediately usable.
+        await EnsureDefaultInstanceAsync(cancellationToken);
         await RefreshCatalogAsync(cancellationToken);
         await EnsureDefaultInstanceAsync(cancellationToken);
     }
