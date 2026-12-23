@@ -83,6 +83,44 @@ public sealed class MinecraftLoaderServiceTests
     }
 
     [Fact]
+    public async Task PrepareProfileAsync_UsesCachedProfileWithoutNetwork()
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            const string id = "fabric-loader-0.16.9-1.20.1";
+            var gameDirectory = Path.Combine(root, "game");
+            var profileDirectory = Path.Combine(gameDirectory, "versions", id);
+            Directory.CreateDirectory(profileDirectory);
+            await File.WriteAllTextAsync(
+                Path.Combine(profileDirectory, id + ".json"),
+                """
+                {
+                  "id": "fabric-loader-0.16.9-1.20.1",
+                  "inheritsFrom": "1.20.1",
+                  "type": "release",
+                  "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient",
+                  "libraries": []
+                }
+                """);
+
+            using var http = new HttpClient(new FakeHandler(_ =>
+                throw new InvalidOperationException("Network access must not be used for a cached profile.")));
+            var service = new MinecraftLoaderService(http);
+
+            var profile = await service.PrepareProfileAsync(
+                MinecraftLoaderKind.Fabric, "1.20.1", "0.16.9", gameDirectory);
+
+            Assert.Equal(id, profile.Id);
+            Assert.True(profile.IsInstallable);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
     public async Task PrepareProfileAsync_RejectsProfileForDifferentMinecraftVersion()
     {
         var root = CreateTemporaryDirectory();

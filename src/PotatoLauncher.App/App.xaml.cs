@@ -15,6 +15,7 @@ namespace PotatoLauncher.App;
 public partial class App : Application
 {
     private HttpClient? _httpClient;
+    private HttpClient? _javaHttpClient;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -29,6 +30,8 @@ public partial class App : Application
             Directory.CreateDirectory(paths.LogsDirectory);
 
             _httpClient = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+            _javaHttpClient = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+            var javaRuntimeManager = new JavaRuntimeManager(_javaHttpClient, paths.JavaRuntimesDirectory);
 
             var catalogStore = new JsonVersionCatalogStore(paths.CatalogFile);
             var sources = new IVersionSource[]
@@ -50,7 +53,7 @@ public partial class App : Application
                 new JsonAccountStore(paths.AccountsFile),
                 new OfflineAccountService(),
                 launcher,
-                JavaRuntimeLocator.Find(),
+                javaRuntimeManager,
                 new JsonInstanceStore(paths.InstancesDirectory),
                 paths.InstancesDirectory,
                 loaderService);
@@ -75,6 +78,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _httpClient?.Dispose();
+        _javaHttpClient?.Dispose();
         base.OnExit(e);
     }
 }

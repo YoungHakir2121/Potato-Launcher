@@ -21,6 +21,19 @@ public sealed class MinecraftLaunchService
         _processLauncher = processLauncher ?? throw new ArgumentNullException(nameof(processLauncher));
     }
 
+    public async Task<int> GetRequiredJavaMajorAsync(
+        VersionEntry baseVersion,
+        GameInstance instance,
+        string gameDirectory,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(baseVersion);
+        ArgumentNullException.ThrowIfNull(instance);
+
+        var profile = await ResolveInstallProfileAsync(instance, baseVersion, gameDirectory, cancellationToken);
+        return await _installerFactory(gameDirectory).GetRequiredJavaMajorAsync(profile, cancellationToken);
+    }
+
     public async Task<Process> InstallAndLaunchAsync(
         VersionEntry baseVersion,
         GameInstance instance,
@@ -34,19 +47,7 @@ public sealed class MinecraftLaunchService
         ArgumentNullException.ThrowIfNull(baseVersion);
         ArgumentNullException.ThrowIfNull(instance);
 
-        var installProfile = instance.Loader switch
-        {
-            MinecraftLoaderKind.Vanilla => baseVersion,
-            MinecraftLoaderKind.Fabric or MinecraftLoaderKind.Quilt =>
-                await _loaderService.PrepareProfileAsync(
-                    instance.Loader,
-                    instance.MinecraftVersionId,
-                    instance.LoaderVersion ?? throw new InvalidDataException("У экземпляра отсутствует версия загрузчика."),
-                    gameDirectory,
-                    cancellationToken),
-            _ => throw new NotSupportedException($"Загрузчик {instance.Loader} пока не поддерживается.")
-        };
-
+        var installProfile = await ResolveInstallProfileAsync(instance, baseVersion, gameDirectory, cancellationToken);
         var installed = await _installerFactory(gameDirectory).InstallAsync(
             installProfile, account, javaExecutable, memoryMb, progress, cancellationToken);
 
@@ -58,5 +59,25 @@ public sealed class MinecraftLaunchService
             installed.GameArguments);
 
         return _processLauncher.Start(request);
+    }
+
+    private Task<VersionEntry> ResolveInstallProfileAsync(
+        GameInstance instance,
+        VersionEntry baseVersion,
+        string gameDirectory,
+        CancellationToken cancellationToken)
+    {
+        return instance.Loader switch
+        {
+            MinecraftLoaderKind.Vanilla => Task.FromResult(baseVersion),
+            MinecraftLoaderKind.Fabric or MinecraftLoaderKind.Quilt =>
+                _loaderService.PrepareProfileAsync(
+                    instance.Loader,
+                    instance.MinecraftVersionId,
+                    instance.LoaderVersion ?? throw new InvalidDataException("У экземпляра отсутствует версия загрузчика."),
+                    gameDirectory,
+                    cancellationToken),
+            _ => throw new NotSupportedException($"Загрузчик {instance.Loader} пока не поддерживается.")
+        };
     }
 }

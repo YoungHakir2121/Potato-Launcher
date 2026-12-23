@@ -31,6 +31,19 @@ public sealed class MinecraftInstallService
         _assetsRoot = Path.Combine(_gameRoot, "assets");
     }
 
+    public async Task<int> GetRequiredJavaMajorAsync(
+        VersionEntry version,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        if (!version.IsInstallable || version.Source != VersionSource.Mojang)
+            throw new NotSupportedException(version.AvailabilityMessage ?? "The selected Minecraft profile is not installable.");
+
+        var snapshot = await _catalogStore.LoadAsync(cancellationToken) ?? VersionCatalogSnapshot.Empty;
+        var chain = await LoadMetadataChainAsync(version, snapshot, cancellationToken);
+        return ReadJavaMajor(chain);
+    }
+
     public async Task<InstalledMinecraftProfile> InstallAsync(
         VersionEntry version,
         OfflineAccount account,

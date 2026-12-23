@@ -122,6 +122,10 @@ public sealed class JsonInstanceStore : IInstanceStore
         if (!SafeIdentifier.IsMatch(instance.MinecraftVersionId))
             throw new InvalidDataException("Некорректный ID версии Minecraft.");
 
+        if (instance.JavaExecutable is { Length: > 2048 } ||
+            (instance.JavaExecutable is not null && instance.JavaExecutable.Any(char.IsControl)))
+            throw new InvalidDataException("The selected Java executable path is invalid.");
+
         if (instance.Loader == MinecraftLoaderKind.Vanilla)
         {
             if (!string.IsNullOrWhiteSpace(instance.LoaderVersion))
