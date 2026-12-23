@@ -153,8 +153,12 @@
                         <TextBlock Text="GAME RAM" FontSize="10" FontWeight="Bold"
                                    Foreground="{StaticResource ForegroundMuted}" VerticalAlignment="Center"
                                    Margin="0,0,8,0" />
-                        <ComboBox Width="88" ItemsSource="{Binding MemoryOptions}"
-                                  SelectedItem="{Binding SelectedMemoryMb}" MinHeight="28" />
+                        <ComboBox Width="76" ItemsSource="{Binding MemoryOptions}"
+                                  SelectedItem="{Binding SelectedMemoryPreset}" MinHeight="28"
+                                  ToolTip="Choose a safe memory preset" />
+                        <TextBox Width="72" Text="{Binding ManualMemoryText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 MinHeight="28" VerticalContentAlignment="Center"
+                                 ToolTip="Enter a custom Minecraft heap size in MiB" Margin="6,0,0,0" />
                         <TextBlock Text="MiB" Foreground="{StaticResource ForegroundMuted}"
                                    VerticalAlignment="Center" Margin="5,0,8,0" />
                         <Button Content="Save for instance" Command="{Binding SaveMemoryCommand}"

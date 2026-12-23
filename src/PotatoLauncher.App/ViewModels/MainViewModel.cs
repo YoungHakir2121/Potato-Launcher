@@ -49,6 +49,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private bool _isLaunching;
     private bool _lowResourceMode;
     private int _selectedMemoryMb;
+    private int? _selectedMemoryPreset;
+    private string _manualMemoryText = "1024";
     private string _cacheUsageText = "Shared cache usage has not been measured.";
 
     public ObservableCollection<VersionEntry> Versions { get; } = [];
@@ -176,7 +178,50 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public int SelectedMemoryMb
     {
         get => _selectedMemoryMb;
-        set => SetField(ref _selectedMemoryMb, value);
+        set
+        {
+            if (!SetField(ref _selectedMemoryMb, value))
+                return;
+
+            var text = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (_manualMemoryText != text)
+            {
+                _manualMemoryText = text;
+                OnPropertyChanged(nameof(ManualMemoryText));
+            }
+
+            var preset = MemoryOptions.Contains(value) ? value : null;
+            if (_selectedMemoryPreset != preset)
+            {
+                _selectedMemoryPreset = preset;
+                OnPropertyChanged(nameof(SelectedMemoryPreset));
+            }
+        }
+    }
+
+    public int? SelectedMemoryPreset
+    {
+        get => _selectedMemoryPreset;
+        set
+        {
+            if (!SetField(ref _selectedMemoryPreset, value))
+                return;
+            if (value.HasValue)
+                SelectedMemoryMb = value.Value;
+        }
+    }
+
+    public string ManualMemoryText
+    {
+        get => _manualMemoryText;
+        set
+        {
+            if (!SetField(ref _manualMemoryText, value))
+                return;
+            if (int.TryParse(value, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var memoryMb))
+                SelectedMemoryMb = memoryMb;
+        }
     }
 
     public int RecommendedMemoryMb => _recommendedMemoryMb;
@@ -648,6 +693,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
         if (instance is null)
         {
             Status = "Select an instance before saving its memory allocation.";
+            return;
+        }
+        if (!int.TryParse(ManualMemoryText, System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out _))
+        {
+            Status = "Enter a whole number of MiB, or choose one of the memory presets.";
             return;
         }
 
