@@ -117,14 +117,15 @@ if ($Package -in @('Both', 'Installer')) {
     $artifacts.Add($installer)
 }
 
-$artifactRoot = [IO.Path]::GetFullPath((Join-Path $repositoryRoot 'artifacts')).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+$artifactRoot = [IO.Path]::GetFullPath((Join-Path $repositoryRoot 'artifacts'))
+$artifactRootPrefix = $artifactRoot + [IO.Path]::DirectorySeparatorChar
 $checksumFile = Join-Path $artifactRoot 'SHA256SUMS.txt'
 $checksumLines = foreach ($artifact in $artifacts) {
     $fullArtifactPath = [IO.Path]::GetFullPath($artifact)
-    if (!$fullArtifactPath.StartsWith($artifactRoot, [StringComparison]::OrdinalIgnoreCase)) {
-        throw "Cannot create a relative checksum entry for an artifact outside $artifactRoot: $fullArtifactPath"
+    if (!$fullArtifactPath.StartsWith($artifactRootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Cannot create a relative checksum entry for an artifact outside ${artifactRoot}: ${fullArtifactPath}"
     }
-    $relativeArtifactPath = $fullArtifactPath.Substring($artifactRoot.Length).Replace('\', '/')
+    $relativeArtifactPath = $fullArtifactPath.Substring($artifactRootPrefix.Length).Replace('\', '/')
     $hash = Get-FileHash -LiteralPath $fullArtifactPath -Algorithm SHA256
     "$($hash.Hash.ToLowerInvariant())  $relativeArtifactPath"
 }
