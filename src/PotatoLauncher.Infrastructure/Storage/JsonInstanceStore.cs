@@ -126,6 +126,14 @@ public sealed class JsonInstanceStore : IInstanceStore
             (instance.JavaExecutable is not null && instance.JavaExecutable.Any(char.IsControl)))
             throw new InvalidDataException("The selected Java executable path is invalid.");
 
+        if (instance.GameDirectory is { Length: > 2048 } ||
+            (instance.GameDirectory is not null &&
+             (instance.GameDirectory.Any(char.IsControl) || !Path.IsPathFullyQualified(instance.GameDirectory))))
+            throw new InvalidDataException("The instance game directory must be a valid absolute path.");
+
+        if (instance.MemoryMb is < 512 or > 32768)
+            throw new InvalidDataException("Instance memory must be between 512 MiB and 32768 MiB.");
+
         if (instance.Loader == MinecraftLoaderKind.Vanilla)
         {
             if (!string.IsNullOrWhiteSpace(instance.LoaderVersion))

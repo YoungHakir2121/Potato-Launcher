@@ -14,12 +14,13 @@ The solution is `PotatoLauncher.sln`. Old .NET Framework/MSBuild scripts and the
 
 ## Supported platform and prerequisites
 
-- Windows **x64**.
+- **Windows 11 x64** on currently supported .NET 10 Windows releases.
+- **Windows 10 x64** only on editions/releases included in Microsoft's .NET 10 support matrix (LTSC/Enterprise releases; the current matrix lists 1607, 1809 and 21H2). Consumer Windows 10 Home/Pro is not listed as supported by that current .NET 10 policy.
 - .NET 10 WPF target (`net10.0-windows`).
+- The release pipeline currently publishes only `win-x64`; Windows ARM64 and x86 packages are not produced.
 - The installer and portable ZIP are published **self-contained** for `win-x64`; end users do not need to install .NET or the .NET Desktop Runtime.
 - No administrator rights are needed for a normal per-user install.
 - Building from source requires the .NET 10 SDK. Building the installer additionally requires Inno Setup 6.
-- The current release pipeline does not publish an ARM64 or 32-bit Windows build.
 
 The self-contained publish is framework-dependent neither on .NET Desktop Runtime nor on a system-wide .NET installation. It is not single-file and trimming is disabled so WPF and its runtime dependencies remain deployed as ordinary files.
 
@@ -42,6 +43,14 @@ This contains the cached version catalog, offline accounts, instances, game file
 The portable ZIP contains `portable.flag` and a writable `data` folder. Extract the complete ZIP to a writable folder or USB drive and start `PotatoLauncher.exe`. The launcher stores its data beside the executable.
 
 The installer also offers an optional portable-mode task. If portable mode was already enabled in an existing installation, an upgrade keeps the marker and existing data even when the task is not selected. The launcher falls back to the normal LocalAppData location if the portable data directory is not writable.
+
+### Upgrading from the legacy 0.61 launcher
+
+On first startup, the 2.0 application performs a local, non-destructive import from the old `%LOCALAPPDATA%\\PotatoLauncher` data folder and the previous portable `data` folder. It imports a legacy offline profile only when its saved UUID matches the Java `OfflinePlayer:<name>` algorithm. It also imports the old selected Java path for the shared legacy game when the executable still exists, carries the saved memory allocation into the migrated instance, and registers old shared-game folders and supported Vanilla, Fabric and Quilt instances.
+
+Existing game directories are referenced in place rather than copied or moved. This avoids duplicating large asset/library caches and keeps existing `saves`, `options.txt`, resource packs, mods and instance files in their original locations. The old `settings.json` and every source game folder are left untouched. Locally cached version metadata in those directories is indexed so installed profiles can be selected without a fresh Mojang catalog download.
+
+Legacy Forge/NeoForge instances are intentionally left untouched but are not imported as launchable 2.0 instances because the current engine does not implement their installer/profile processors. Old graphics-patch preferences and legacy-only UI settings are retained in the original settings file; the current UI does not claim to apply those settings. Back up the old data directory before manually removing it.
 
 ## Offline accounts and offline startup
 

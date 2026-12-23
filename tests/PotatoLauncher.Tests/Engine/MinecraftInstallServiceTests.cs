@@ -12,6 +12,45 @@ namespace PotatoLauncher.Tests.Engine;
 public sealed class MinecraftInstallServiceTests
 {
     [Fact]
+    public async Task GetRequiredJavaMajorAsync_UsesCachedMetadataWithoutNetwork()
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var gameRoot = Path.Combine(root, "game");
+            var versionDirectory = Path.Combine(gameRoot, "versions", "1.21.1");
+            Directory.CreateDirectory(versionDirectory);
+            await File.WriteAllTextAsync(
+                Path.Combine(versionDirectory, "1.21.1.json"),
+                """
+                {
+                  "id": "1.21.1",
+                  "type": "release",
+                  "javaVersion": {
+                    "component": "java-runtime-delta",
+                    "majorVersion": 21
+                  }
+                }
+                """);
+
+            using var http = new HttpClient(new FakeHandler(_ =>
+                throw new InvalidOperationException("Cached Java metadata must not require network access.")));
+            var installer = new MinecraftInstallService(http, new FakeStore(), gameRoot);
+            var version = new VersionEntry(
+                "1.21.1", "Minecraft 1.21.1", VersionKind.Local, "release", VersionSource.LocalProfile,
+                null, null, null, null, null, false, true, null);
+
+            var requiredMajor = await installer.GetRequiredJavaMajorAsync(version);
+
+            Assert.Equal(21, requiredMajor);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
     public async Task InstallAsync_DownloadsClient_VerifiesHash_AndBuildsOfflineArguments()
     {
         var root = CreateTemporaryDirectory();

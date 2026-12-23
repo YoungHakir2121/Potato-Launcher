@@ -14,4 +14,6 @@ public sealed record GameInstance(
     MinecraftLoaderKind Loader,
     string? LoaderVersion,
     DateTimeOffset CreatedAtUtc,
-    string? JavaExecutable = null);
+    string? JavaExecutable = null,
+    string? GameDirectory = null,
+    int? MemoryMb = null);

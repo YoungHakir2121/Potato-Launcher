@@ -281,10 +281,19 @@ public sealed class JavaRuntimeManager
             if (!item.TryGetProperty("binary", out var binary))
                 continue;
 
-            if (!StringEquals(binary, "architecture", "x64") ||
-                !StringEquals(binary, "os", "windows") ||
-                !StringEquals(binary, "image_type", imageType) ||
-                !StringEquals(binary, "jvm_impl", "hotspot"))
+            // The endpoint query already constrains OS, architecture, JVM and vendor.
+            // These response properties are optional in Adoptium's current schema; validate
+            // them when present, but do not reject a valid asset because an optional field is absent.
+            var returnedImageType = ReadString(binary, "image_type");
+            if (returnedImageType is not null &&
+                !string.Equals(returnedImageType, imageType, StringComparison.OrdinalIgnoreCase))
+                continue;
+            var architecture = ReadString(binary, "architecture");
+            var operatingSystem = ReadString(binary, "os");
+            var implementation = ReadString(binary, "jvm_impl");
+            if ((architecture is not null && !string.Equals(architecture, "x64", StringComparison.OrdinalIgnoreCase)) ||
+                (operatingSystem is not null && !string.Equals(operatingSystem, "windows", StringComparison.OrdinalIgnoreCase)) ||
+                (implementation is not null && !string.Equals(implementation, "hotspot", StringComparison.OrdinalIgnoreCase)))
                 continue;
 
             if (!binary.TryGetProperty("package", out var package))

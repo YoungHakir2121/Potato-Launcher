@@ -42,18 +42,18 @@ Write-Host "Building Potato Launcher $Version for $runtimeIdentifier" -Foregroun
 Write-Host 'The WPF application is src/PotatoLauncher.App/PotatoLauncher.App.csproj.' -ForegroundColor DarkGray
 
 Invoke-DotNet restore $solution
-Invoke-DotNet build $solution --configuration $configuration --no-restore
+Invoke-DotNet build $solution --configuration $configuration --no-restore "-p:Version=$Version"
 Invoke-DotNet test $testProject --configuration $configuration --no-build --no-restore --logger 'console;verbosity=normal'
 
 # Restore the app with its Windows runtime pack before publishing self-contained.
-Invoke-DotNet restore $appProject --runtime $runtimeIdentifier '-p:SelfContained=true'
+Invoke-DotNet restore $appProject --runtime $runtimeIdentifier '-p:SelfContained=true' "-p:Version=$Version"
 
 if (Test-Path $publishDirectory) {
     Remove-Item $publishDirectory -Recurse -Force
 }
 New-Item -ItemType Directory -Path $publishDirectory -Force | Out-Null
 
-Invoke-DotNet publish $appProject --configuration $configuration --runtime $runtimeIdentifier --self-contained true --no-restore --output $publishDirectory '-p:PublishSingleFile=false' '-p:PublishTrimmed=false'
+Invoke-DotNet publish $appProject --configuration $configuration --runtime $runtimeIdentifier --self-contained true --no-restore --output $publishDirectory '-p:PublishSingleFile=false' '-p:PublishTrimmed=false' "-p:Version=$Version"
 
 $requiredFiles = @(
     'PotatoLauncher.exe',
@@ -117,10 +117,17 @@ if ($Package -in @('Both', 'Installer')) {
     $artifacts.Add($installer)
 }
 
-$checksumFile = Join-Path $repositoryRoot 'artifacts\SHA256SUMS.txt'
+$artifactRoot = [IO.Path]::GetFullPath((Join-Path $repositoryRoot 'artifacts'))
+$artifactRootPrefix = $artifactRoot + [IO.Path]::DirectorySeparatorChar
+$checksumFile = Join-Path $artifactRoot 'SHA256SUMS.txt'
 $checksumLines = foreach ($artifact in $artifacts) {
-    $hash = Get-FileHash -LiteralPath $artifact -Algorithm SHA256
-    "$($hash.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($artifact))"
+    $fullArtifactPath = [IO.Path]::GetFullPath($artifact)
+    if (!$fullArtifactPath.StartsWith($artifactRootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Cannot create a relative checksum entry for an artifact outside ${artifactRoot}: ${fullArtifactPath}"
+    }
+    $relativeArtifactPath = $fullArtifactPath.Substring($artifactRootPrefix.Length).Replace('\', '/')
+    $hash = Get-FileHash -LiteralPath $fullArtifactPath -Algorithm SHA256
+    "$($hash.Hash.ToLowerInvariant())  $relativeArtifactPath"
 }
 $checksumLines | Set-Content -LiteralPath $checksumFile -Encoding ascii
 
