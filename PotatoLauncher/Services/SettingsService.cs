@@ -45,7 +45,8 @@ namespace PotatoLauncher.Services
         public static void Save(LauncherSettings settings)
         {
             Directory.CreateDirectory(AppPaths.Root);
-            string temp = AppPaths.SettingsFile + ".tmp";
+            // A unique temp name avoids races when two saves overlap (e.g. rapid UI events).
+            string temp = AppPaths.SettingsFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
             File.WriteAllText(temp, new JavaScriptSerializer().Serialize(settings));
             if (File.Exists(AppPaths.SettingsFile)) File.Replace(temp, AppPaths.SettingsFile, null);
             else File.Move(temp, AppPaths.SettingsFile);

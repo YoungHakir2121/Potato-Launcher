@@ -59,7 +59,7 @@ namespace PotatoLauncher.Services
                     if (status != 0 && status != 408 && status != 429 && status < 500) throw;
                 }
                 catch (IOException ex) { last = ex; }
-                if (attempt < MaxAttempts) Thread.Sleep(1000 * (attempt + 1));
+                if (attempt < MaxAttempts - 1) Thread.Sleep(1000 * (attempt + 1));
             }
             throw new IOException("Не удалось получить данные после трёх попыток.", last);
         }
@@ -114,7 +114,7 @@ namespace PotatoLauncher.Services
                     }
                     catch (IOException ex) { last = ex; }
                     catch (InvalidDataException ex) { last = ex; }
-                    if (attempt < MaxAttempts) Thread.Sleep(1000 * (attempt + 1));
+                    if (attempt < MaxAttempts - 1) Thread.Sleep(1000 * (attempt + 1));
                 }
                 throw new IOException("Не удалось загрузить установщик после трёх попыток.", last);
             }

@@ -36,10 +36,8 @@ namespace PotatoLauncher.Services
             {
                 try
                 {
-                    string details = GetVersion(candidate);
-                    var match = System.Text.RegularExpressions.Regex.Match(details ?? "", @"(?:version ""|openjdk )(?:(?:1\.)?)(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                    int found;
-                    if (match.Success && int.TryParse(match.Groups[1].Value, out found) && found == major) return candidate;
+                    int found = ParseJavaMajor(GetVersion(candidate));
+                    if (found == major) return candidate;
                 }
                 catch { }
             }
@@ -48,10 +46,48 @@ namespace PotatoLauncher.Services
 
         public static int GetMajorVersion(string javaPath)
         {
-            string details = GetVersion(javaPath);
-            var match = System.Text.RegularExpressions.Regex.Match(details ?? "", @"(?:version ""|openjdk )(?:(?:1\.)?)(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            return ParseJavaMajor(GetVersion(javaPath));
+        }
+
+        // "java version \"1.8.0_401\"" -> 8; "openjdk version \"17.0.9\"" -> 17.
+        // The previous regex captured the digit after an optional "1." prefix, so Java 17
+        // was reported as major 7 and modern Minecraft launches were rejected.
+        public static int ParseJavaMajor(string versionOutput)
+        {
+            if (string.IsNullOrWhiteSpace(versionOutput)) return 0;
+            var match = System.Text.RegularExpressions.Regex.Match(versionOutput, "version \"(\\d+)(?:\\.(\\d+))?");
+            int primaryGroup = 1, secondaryGroup = 2;
+            if (!match.Success)
+            {
+                match = System.Text.RegularExpressions.Regex.Match(versionOutput, "(^|[\\s\"_])(\\d+)(?:\\.(\\d+))?");
+                primaryGroup = 2;
+                secondaryGroup = 3;
+            }
+            if (!match.Success) return 0;
             int major;
-            return match.Success && int.TryParse(match.Groups[1].Value, out major) ? major : 0;
+            if (!int.TryParse(match.Groups[primaryGroup].Value, out major)) return 0;
+            if (major == 1 && match.Groups[secondaryGroup].Success)
+            {
+                int secondary;
+                if (int.TryParse(match.Groups[secondaryGroup].Value, out secondary)) return secondary;
+            }
+            return major;
+        }
+
+        /// <summary>
+        /// Prism Launcher style G1 garbage collector defaults. Short GC pauses keep old and
+        /// modern clients smooth even on small heaps, matching the optimized defaults Prism
+        /// Launcher ships for every instance.
+        /// </summary>
+        public static IEnumerable<string> GetPrismStyleJvmFlags(int javaMajor)
+        {
+            if (javaMajor < 8) yield break; // G1 tuning flags require Java 8 or newer.
+            yield return "-XX:+UnlockExperimentalVMOptions";
+            yield return "-XX:+UseG1GC";
+            yield return "-XX:G1NewSizePercent=20";
+            yield return "-XX:G1ReservePercent=20";
+            yield return "-XX:MaxGCPauseMillis=50";
+            yield return "-XX:G1HeapRegionSize=32m";
         }
 
         public static string GetVersion(string javaPath)
