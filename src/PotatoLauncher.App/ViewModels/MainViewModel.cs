@@ -454,14 +454,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
             return;
         }
 
-        var baseVersion = Versions
-            .Where(x => x.IsInstallable &&
-                string.Equals(x.Id, instance.MinecraftVersionId, StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(x => x.Source == VersionSource.Mojang)
-            .FirstOrDefault();
-        if (baseVersion is null)
+        var baseVersion = SelectedVersion;
+        if (baseVersion is null || baseVersion.Source != VersionSource.Mojang || !baseVersion.IsInstallable)
         {
-            Status = $"Версия Minecraft {instance.MinecraftVersionId} экземпляра отсутствует в каталоге или недоступна для установки.";
+            var reason = baseVersion?.AvailabilityMessage;
+            Status = string.IsNullOrWhiteSpace(reason)
+                ? $"Выбери устанавливаемую версию Minecraft из каталога Mojang. Сейчас выбрано: {baseVersion?.Id ?? "ничего"}."
+                : $"Версия {baseVersion?.Id} недоступна для установки: {reason}";
             return;
         }
 
@@ -495,6 +494,29 @@ public sealed class MainViewModel : INotifyPropertyChanged
         try
         {
             var cancellationToken = operation.Token;
+
+            if (!string.Equals(instance.MinecraftVersionId, baseVersion.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                string? loaderVersion = null;
+                if (instance.Loader != MinecraftLoaderKind.Vanilla)
+                {
+                    Status = $"Подбор версии {instance.Loader} для Minecraft {baseVersion.Id}…";
+                    loaderVersion = await _loaderService.GetLatestVersionAsync(instance.Loader, baseVersion.Id);
+                }
+
+                instance = instance with
+                {
+                    MinecraftVersionId = baseVersion.Id,
+                    LoaderVersion = loaderVersion
+                };
+                await _instanceStore.SaveAsync(instance, cancellationToken);
+
+                var index = FindInstanceIndex(instance.Id);
+                if (index >= 0)
+                    Instances[index] = instance;
+                SelectedInstance = instance;
+            }
+
             var gameDirectory = string.IsNullOrWhiteSpace(instance.GameDirectory)
                 ? Path.Combine(_instancesRoot, instance.Id.ToString("N"), "game")
                 : Path.GetFullPath(instance.GameDirectory);
