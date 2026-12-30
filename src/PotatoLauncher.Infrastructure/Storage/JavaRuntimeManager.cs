@@ -25,6 +25,9 @@ public sealed record JavaRuntimeProgress(
 /// available, downloads a Temurin runtime from the Eclipse Adoptium API and verifies
 /// the archive against the SHA-256 checksum in the provider metadata.
 /// </summary>
+// AI_AGENT_JAVA: Runtime discovery and installation start here.
+// GetOrInstallAsync validates the preferred runtime or finds/downloads a compatible one;
+// InspectAsync and ParseRuntimeProperties handle executable probes and cached metadata.
 public sealed class JavaRuntimeManager
 {
     private const long MaximumArchiveBytes = 512L * 1024 * 1024;

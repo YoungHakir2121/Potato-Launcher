@@ -7,6 +7,9 @@ using PotatoLauncher.Core.Models;
 namespace PotatoLauncher.Infrastructure.Storage;
 
 /// <summary>Persists one validated manifest per instance using atomic replacement.</summary>
+// AI_AGENT_PERSISTENCE: Instance JSON validation and atomic save/delete logic live here.
+// Read the manifest with LoadAsync, write with SaveAsync, and remove with DeleteAsync.
+// Keep validation in sync with GameInstance and the UI's instance operations.
 public sealed class JsonInstanceStore : IInstanceStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -105,6 +108,30 @@ public sealed class JsonInstanceStore : IInstanceStore
                 if (File.Exists(temporary))
                     File.Delete(temporary);
             }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task DeleteAsync(Guid instanceId, CancellationToken cancellationToken = default)
+    {
+        if (instanceId == Guid.Empty)
+            throw new ArgumentException("У экземпляра должен быть непустой GUID.", nameof(instanceId));
+
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var directory = Path.Combine(_instancesRoot, instanceId.ToString("N"));
+            if (!Directory.Exists(directory))
+                return;
+
+            await Task.Run(() =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                Directory.Delete(directory, true);
+            }, cancellationToken);
         }
         finally
         {

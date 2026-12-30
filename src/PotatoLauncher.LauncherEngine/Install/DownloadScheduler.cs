@@ -4,6 +4,8 @@ namespace PotatoLauncher.LauncherEngine.Install;
 /// A shared, dynamically adjustable concurrency gate. Each install may queue work
 /// independently, while this scheduler limits aggregate disk/network pressure.
 /// </summary>
+// AI_AGENT_DOWNLOADS: Concurrency and queued operation behavior start here.
+// The UI setting is applied through MaximumConcurrency in MainViewModel.
 public sealed class DownloadScheduler
 {
     private readonly object _sync = new();

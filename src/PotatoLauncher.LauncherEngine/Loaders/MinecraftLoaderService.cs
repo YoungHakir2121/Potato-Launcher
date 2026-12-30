@@ -9,6 +9,9 @@ namespace PotatoLauncher.LauncherEngine.Loaders;
 /// Reads official Fabric/Quilt metadata and stores a Mojang-compatible launch profile
 /// inside the target instance. The regular Minecraft installer then resolves inheritsFrom.
 /// </summary>
+// AI_AGENT_LOADERS: Add or fix Fabric/Quilt behavior here.
+// Profile requests and validation are in PrepareProfileAsync;
+// latest-version selection is in GetLatestVersionAsync.
 public sealed class MinecraftLoaderService
 {
     private const int MaxMetadataBytes = 8 * 1024 * 1024;

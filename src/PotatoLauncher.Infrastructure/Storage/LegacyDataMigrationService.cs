@@ -16,6 +16,8 @@ public sealed record LegacyMigrationResult(
 /// referenced in-place by the new instance records; no saves, settings or game files
 /// are moved or deleted during migration.
 /// </summary>
+// AI_AGENT_MIGRATION: Start at MigrateAsync for legacy 0.x account and instance import.
+// Unsupported loader manifests are intentionally left untouched and reported by Messages.
 public sealed class LegacyDataMigrationService
 {
     private const int MaximumSettingsBytes = 128 * 1024;

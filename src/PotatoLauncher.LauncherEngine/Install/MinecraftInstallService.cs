@@ -9,6 +9,9 @@ using PotatoLauncher.Core.Models;
 namespace PotatoLauncher.LauncherEngine.Install;
 
 /// <summary>Installs Mojang metadata, client jar, libraries, natives and assets.</summary>
+// AI_AGENT_INSTALLER: Metadata inheritance and download installation live here.
+// Java rules are read in GetRequiredJavaMajorAsync; file installation starts in InstallAsync.
+// Shared checksum/cache behavior is in SharedContentCache.cs and DownloadScheduler.cs.
 public sealed class MinecraftInstallService
 {
     private const int MaxMetadataBytes = 8 * 1024 * 1024;

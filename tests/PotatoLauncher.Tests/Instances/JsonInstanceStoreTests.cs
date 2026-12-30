@@ -81,6 +81,30 @@ public sealed class JsonInstanceStoreTests
     }
 
     [Fact]
+    public async Task Store_DeleteAsyncRemovesPersistedInstance()
+    {
+        var root = CreateTemporaryDirectory();
+        try
+        {
+            var instancesRoot = Path.Combine(root, "instances");
+            var store = new JsonInstanceStore(instancesRoot);
+            var instance = new GameInstance(
+                Guid.NewGuid(), "To remove", "1.21.1",
+                MinecraftLoaderKind.Vanilla, null, DateTimeOffset.UtcNow);
+
+            await store.SaveAsync(instance);
+            await store.DeleteAsync(instance.Id);
+
+            var loaded = await store.LoadAsync();
+            Assert.Empty(loaded);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
     public async Task Store_RejectsPathTraversalInMinecraftVersionId()
     {
         var root = CreateTemporaryDirectory();

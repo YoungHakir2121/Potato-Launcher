@@ -12,6 +12,9 @@ public sealed record SharedCacheUsage(int ObjectCount, long Bytes);
 /// supplies a SHA-1 and optional expected length. Saves are streamed, verified and
 /// atomically published. Per-object gates coalesce concurrent instance requests.
 /// </summary>
+// AI_AGENT_CACHE: Object storage and instance cleanup start here.
+// EnsureFileAsync verifies/trusts downloads; DeleteInstanceDirectoryAsync safely removes
+// instance links; PruneUnusedAsync removes only old, unreferenced cache objects.
 public sealed class SharedContentCache
 {
     private const long MaximumDownloadBytes = 1024L * 1024 * 1024;

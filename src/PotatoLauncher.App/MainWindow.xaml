@@ -7,6 +7,8 @@
         Background="{StaticResource WindowBackground}"
         Foreground="{StaticResource ForegroundMain}"
         FontFamily="Segoe UI" FontSize="13">
+    <!-- AI_AGENT_XAML: Main view layout; bindings and commands are defined in
+         ViewModels/MainViewModel.cs. Add controls here only with corresponding properties/commands. -->
     <Grid Margin="20">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="220" />

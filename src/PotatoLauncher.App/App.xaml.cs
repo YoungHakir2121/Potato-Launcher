@@ -20,6 +20,9 @@ public partial class App : Application
     private HttpClient? _httpClient;
     private HttpClient? _javaHttpClient;
 
+    // AI_AGENT_ENTRYPOINT: Startup composition and dependency wiring live here.
+    // Change UI shell behavior in MainWindow.xaml; change initialization flow in InitializeAsync.
+    // Legacy migration, catalogs, Java, storage and launcher services are constructed below.
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);

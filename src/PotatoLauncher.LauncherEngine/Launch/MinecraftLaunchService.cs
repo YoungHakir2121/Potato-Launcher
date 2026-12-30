@@ -5,6 +5,9 @@ using PotatoLauncher.LauncherEngine.Loaders;
 
 namespace PotatoLauncher.LauncherEngine.Launch;
 
+// AI_AGENT_LAUNCH_FLOW: Resolve the loader profile, install, build arguments and start the process.
+// Loader profile preparation is in Loaders/MinecraftLoaderService.cs.
+// Process creation and ArgumentList-safe launch arguments are in MinecraftProcessLauncher.cs.
 public sealed class MinecraftLaunchService
 {
     private readonly Func<string, MinecraftInstallService> _installerFactory;
