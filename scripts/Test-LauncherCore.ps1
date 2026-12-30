@@ -1,8 +1,8 @@
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
-Add-Type -Path (Join-Path $repoRoot 'PotatoLauncher/Services/LaunchRuleEvaluator.cs')
-Add-Type -Path (Join-Path $repoRoot 'PotatoLauncher/Services/ProcessArgumentEscaping.cs')
+Add-Type -Path (Join-Path $repoRoot 'legacy/0.61/PotatoLauncher/Services/LaunchRuleEvaluator.cs')
+Add-Type -Path (Join-Path $repoRoot 'legacy/0.61/PotatoLauncher/Services/ProcessArgumentEscaping.cs')
 
 function Assert-Equal([string]$name, $expected, $actual) {
     if ($expected -cne $actual) {

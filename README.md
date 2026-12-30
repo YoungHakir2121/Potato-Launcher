@@ -2,7 +2,7 @@
 
 Potato Launcher 2.0 is an offline-first Windows launcher for Minecraft built with WPF and .NET 10. It manages isolated instances, offline profiles, Java runtimes, Fabric and Quilt, shared verified downloads and conservative memory settings for low-resource PCs.
 
-The application, libraries and tests are maintained in `src/` and `tests/`. The solution is `PotatoLauncher.sln`; legacy 0.x source code and preview build artifacts are not part of the current release.
+The application, libraries and tests are maintained in `src/` and `tests/`. The solution is `PotatoLauncher.sln`; legacy 0.x source code is isolated in `legacy/0.61/`, packaging is in `packaging/installer/`, and release helpers are in `scripts/`.
 
 ## Current release architecture
 
@@ -167,8 +167,8 @@ It then creates the requested packages:
 The portable package and installer use the same publish output. The installer does not require the .NET Framework 4.8 registry prerequisite.
 
 For convenience:
-- `build-portable.bat` builds and tests the solution, then creates the portable ZIP.
-- `build-installer.bat` builds and tests the solution, then creates the installer.
+- `scripts/build/build-portable.bat` builds and tests the solution, then creates the portable ZIP.
+- `scripts/build/build-installer.bat` builds and tests the solution, then creates the installer.
 
 ## Releases
 
