@@ -1,6 +1,6 @@
 @echo off
 setlocal
-cd /d "%~dp0"
+cd /d "%~dp0..\.."
 
 where dotnet >nul 2>nul
 if errorlevel 1 (
@@ -8,5 +8,5 @@ if errorlevel 1 (
   exit /b 1
 )
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\Build-Release.ps1" -Package Portable
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\Build-Release.ps1" -Package Installer
 exit /b %ERRORLEVEL%

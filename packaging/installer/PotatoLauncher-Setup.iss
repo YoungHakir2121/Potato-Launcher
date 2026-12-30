@@ -2,6 +2,10 @@
   #define MyAppVersion "2.0.0"
 #endif
 
+#ifndef SourceRoot
+  #define SourceRoot "..\.."
+#endif
+
 #define MyAppName "Potato Launcher"
 #define MyAppPublisher "Potato Launcher Project"
 #define MyAppExeName "PotatoLauncher.exe"
@@ -17,7 +21,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
-OutputDir=artifacts\installer
+OutputDir={#SourceRoot}\artifacts\installer
 OutputBaseFilename=PotatoLauncher-{#MyAppVersion}-Setup-win-x64
 Compression=lzma2
 SolidCompression=yes
@@ -36,7 +40,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Name: "portablemode"; Description: "Store settings, Minecraft files and Java beside the launcher (portable mode)"; GroupDescription: "Data storage:"; Flags: unchecked
 
 [Files]
-Source: "artifacts\publish\win-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceRoot}\artifacts\publish\win-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

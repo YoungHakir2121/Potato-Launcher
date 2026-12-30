@@ -459,11 +459,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
 
         var baseVersion = SelectedVersion;
-        if (baseVersion is null || baseVersion.Source != VersionSource.Mojang || !baseVersion.IsInstallable)
+        if (baseVersion is null ||
+            baseVersion.Source is not (VersionSource.Mojang or VersionSource.LocalProfile) ||
+            !baseVersion.IsInstallable)
         {
             var reason = baseVersion?.AvailabilityMessage;
             Status = string.IsNullOrWhiteSpace(reason)
-                ? $"Выбери устанавливаемую версию Minecraft из каталога Mojang. Сейчас выбрано: {baseVersion?.Id ?? "ничего"}."
+                ? $"Выбери устанавливаемую версию Minecraft из каталога или локального профиля. Сейчас выбрано: {baseVersion?.Id ?? "ничего"}."
                 : $"Версия {baseVersion?.Id} недоступна для установки: {reason}";
             return;
         }
