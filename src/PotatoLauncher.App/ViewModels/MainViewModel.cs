@@ -20,6 +20,10 @@ namespace PotatoLauncher.App.ViewModels;
 
 public sealed class MainViewModel : INotifyPropertyChanged
 {
+    // AI_AGENT_UI_LOGIC: WPF commands and UI state live here.
+    // Start with InitializeAsync (startup), LaunchSelectedAsync (install/start),
+    // CreateInstanceAsync (instance creation), and DeleteSelectedInstanceAsync (cleanup).
+    // Persistence interfaces are in PotatoLauncher.Core.Abstractions; implementations are in Infrastructure.
     private readonly VersionCatalogService _catalog;
     private readonly IAccountStore _accountStore;
     private readonly OfflineAccountService _accountService;
@@ -822,6 +826,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         try
         {
             await Task.Run(() => _sharedContentCache.DeleteInstanceDirectoryAsync(instanceDirectory));
+            await _instanceStore.DeleteAsync(instance.Id);
             Instances.Remove(instance);
             SelectedInstance = Instances.FirstOrDefault();
             Status = $"Removed instance '{instance.Name}'. The shared content cache remains available to other instances.";

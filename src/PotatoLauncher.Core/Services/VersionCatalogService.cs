@@ -7,6 +7,9 @@ namespace PotatoLauncher.Core.Services;
 /// Combines independent version sources. A refresh replaces only the source being refreshed,
 /// so a Mojang response can never erase local or historical entries.
 /// </summary>
+// AI_AGENT_CATALOG: Merge/replace behavior is implemented here.
+// Mojang parsing is in Infrastructure/Catalog/MojangManifestSource.cs;
+// historical entries in HistoricalArchiveSource.cs and local profiles in LocalProfileSource.cs.
 public sealed class VersionCatalogService
 {
     private readonly IReadOnlyList<IVersionSource> _sources;
